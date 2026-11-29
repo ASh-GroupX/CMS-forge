@@ -4,6 +4,7 @@ import {
   closeQueueRegistry,
   createQueueRegistry,
   enqueueWorkerJob,
+  finishedJobRetention,
   redisConnectionFromUrl,
   workerQueueNames,
   type WorkerQueue,
@@ -71,3 +72,11 @@ function fakeQueue(
     },
   };
 }
+
+test('finished-job retention is age-bounded and never count-bounded', () => {
+  for (const policy of [finishedJobRetention.removeOnComplete, finishedJobRetention.removeOnFail]) {
+    assert.ok(policy.age > 0 && policy.limit > 0);
+    // A count makes BullMQ delete the whole backlog in one blocking Lua call.
+    assert.equal('count' in policy, false);
+  }
+});
