@@ -3,10 +3,12 @@
 import React from 'react';
 import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
+import { reportDetailText } from '../../i18n/report-detail-workspace';
 import { reportsAnalyticsI18n } from '../../i18n/staff-reports-analytics';
 import type { Locale } from '../../i18n/staff-shell';
 
-export function ReportColumnSelector({ locale, statuses, selected, onChange }: {
+export function ReportColumnSelector({ locale, statuses, selected, onChange, onSave, saveState }: {
+  onSave?: () => void; saveState?: 'idle' | 'saved' | 'error';
   locale: Locale;
   statuses: string[];
   selected: string[];
@@ -30,6 +32,7 @@ export function ReportColumnSelector({ locale, statuses, selected, onChange }: {
         {copy.statuses[status as keyof typeof copy.statuses] ?? status}
       </label>)}
     </div>
+    {onSave && <div className="flex flex-wrap items-center gap-3"><Button type="button" size="sm" variant="outline" onClick={onSave}>{reportDetailText[locale].save}</Button>{saveState && saveState !== 'idle' && <p role="status" className="text-sm">{saveState === 'saved' ? reportDetailText[locale].saved : reportDetailText[locale].saveFailed}</p>}</div>}
     {!selected.length && <p role="status" className="text-sm text-muted-foreground">{copy.noColumnsSelected}</p>}
   </fieldset>;
 }

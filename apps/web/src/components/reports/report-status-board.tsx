@@ -1,6 +1,5 @@
 'use client';
-import { useStaffUiState } from '../../lib/use-staff-ui-state';
-
+import { useStaffSavedColumns, useStaffUiState } from '../../lib/use-staff-ui-state';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, CalendarClock, UserRound } from 'lucide-react';
@@ -106,7 +105,8 @@ export function ReportStatusBoard({
   const ar = locale === 'ar';
   const detailCopy = reportDetailText[locale];
   const [statusPage, setStatusPage] = useState(0);
-  useEffect(() => setStatusPage(0), [type, selectedStatus]);
+  const savedStates = useStaffSavedColumns('report-status-cards-v1', statuses);
+  useEffect(() => setStatusPage(0), [type, selectedStatus, savedStates.columns]);
   const copy = reportsAnalyticsI18n[locale].statusBoard;
   const [boardDepartmentId, setBoardDepartmentId] = useStaffUiState("boardDepartmentId", departmentId);
   const [from, setFrom] = useStaffUiState("from", externalDateFrom || '');
@@ -226,7 +226,8 @@ export function ReportStatusBoard({
   };
 
   const statusOrder = ['NEW', 'SUBMITTED', 'ASSIGNED', 'IN_PROGRESS', 'WAITING', 'REOPENED', 'RESOLVED', 'CLOSED', ...statuses.filter(status => !['NEW', 'SUBMITTED', 'ASSIGNED', 'IN_PROGRESS', 'WAITING', 'REOPENED', 'RESOLVED', 'CLOSED'].includes(status))];
-  const displayedStatuses = showBoardFilters ? visibleStatuses : statusOrder.filter(status => matchesStatus(status) && (type === 'all' || (type === 'tickets' ? ticketStatuses : complaintStatuses).includes(status)));
+  const availableStatuses = statusOrder.filter(status => matchesStatus(status) && (type === 'all' || (type === 'tickets' ? ticketStatuses : complaintStatuses).includes(status)));
+  const displayedStatuses = showBoardFilters ? visibleStatuses : availableStatuses.filter(status => matchesStatus(status) && savedStates.columns.includes(status));
   const statusPages = Math.max(1, Math.ceil(displayedStatuses.length / 8));
   const pageStatuses = showBoardFilters ? displayedStatuses : displayedStatuses.slice(statusPage * 8, (statusPage + 1) * 8);
   const loadedTotal = displayedStatuses.reduce((sum, status) => sum + (columns[status]?.ticketTotal ?? 0) + (columns[status]?.complaintTotal ?? 0), 0);
@@ -234,7 +235,6 @@ export function ReportStatusBoard({
   const dateFormatter = useMemo(() => new Intl.DateTimeFormat(ar ? 'ar-JO' : 'en-GB', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Amman',
   }), [ar]);
-
   return (
     <Card className="space-y-4 p-4 sm:p-5">
       <div className="space-y-3">
@@ -243,7 +243,7 @@ export function ReportStatusBoard({
           <p className="text-xs text-muted-foreground">{copy.subtitle}</p>
         </div>
         {showBoardFilters && <ReportBoardFilters locale={locale} departmentId={boardDepartmentId} departments={departments} from={from} to={to} onDepartment={setBoardDepartmentId} onFrom={setFrom} onTo={setTo} />}
-        {showBoardFilters && <ReportColumnSelector locale={locale} statuses={statuses} selected={visibleStatuses} onChange={setVisibleStatuses} />}
+        <ReportColumnSelector locale={locale} statuses={showBoardFilters ? statuses : availableStatuses} selected={showBoardFilters ? visibleStatuses : availableStatuses.filter(status => savedStates.columns.includes(status))} onChange={showBoardFilters ? setVisibleStatuses : selected => savedStates.setColumns([...savedStates.columns.filter(status => !availableStatuses.includes(status)), ...selected])} {...(!showBoardFilters ? { onSave: savedStates.save, saveState: savedStates.saveState } : {})} />
       </div>
       {!showBoardFilters && statusPages > 1 && <nav aria-label={detailCopy.statusPages} className="flex items-center justify-end gap-3">
         <Button size="sm" variant="outline" disabled={statusPage === 0} onClick={() => setStatusPage(statusPage - 1)}>{detailCopy.previous}</Button>
@@ -255,7 +255,7 @@ export function ReportStatusBoard({
         <span>{copy.failed}</span>
         <Button type="button" variant="outline" size="sm" onClick={() => setReload((n) => n + 1)}>{copy.retry}</Button>
       </div>}
-      {!loading && !failed && loadedTotal === 0 && <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{copy.noMatches}</p>}
+      {!loading && !failed && displayedStatuses.length > 0 && loadedTotal === 0 && <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{copy.noMatches}</p>}
       <div role="region" aria-label={copy.title} tabIndex={0} className={showBoardFilters ? "flex gap-3 overflow-x-auto pb-2" : "grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"}>
         {pageStatuses.map((status) => {
           const column = columns[status] ?? emptyColumn();
@@ -290,11 +290,9 @@ export function ReportStatusBoard({
     </Card>
   );
 }
-
 function localizeCode(values: Record<string, string>, value: string): string {
   return values[value] ?? value;
 }
-
 function localizedAssignee(value: string, unassignedLabel: string): string {
   return value.toLowerCase() === 'unassigned' ? unassignedLabel : value;
 }
