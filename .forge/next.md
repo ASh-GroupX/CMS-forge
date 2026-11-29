@@ -1,5 +1,5 @@
 # Report status column selection
-Status: Verified; deploy and verify live revision
+Status: Complete; deployed and live revision verified
 Date: 2026-11-29
 Risk: Medium (presentation preferences only)
 Model tier: T3_HIGH
