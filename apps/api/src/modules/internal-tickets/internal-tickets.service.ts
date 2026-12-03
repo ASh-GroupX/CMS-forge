@@ -12,7 +12,7 @@ import { auditPhoneTicketCreate, enforcePhoneRule, normalizeTicketPhone, phoneMa
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { CommunicationGroupsService } from '../communication-groups/communication-groups.service.js';
 import { AuditService } from '../../core/audit.service.js';
-import { auditTicketMentionDenied, canReadInternalTicket, mentionSnapshot, notifyTicketMentions, resolveTicketMentions, ticketMentionTargets } from './internal-ticket-mentions.js';
+import { auditTicketMentionDenied, canReadInternalTicket, mentionSnapshot, notifyTicketMentions, resolveTicketMentions, ticketMentionBranch, ticketMentionTargets } from './internal-ticket-mentions.js';
 
 const MAX_ATTACHMENT_SIZE = 5 * 1024 * 1024;
 
@@ -1021,7 +1021,7 @@ export class InternalTicketsService {
       throw denied;
     }
     const committed = await this.repository.transaction(async (tx) => {
-      const ticket = await tx.internalTicket.findUnique({ where: { id: ticketId }, include: { requestedBy: { select: { departmentId: true } }, targetDepartment: { select: { branchId: true } } } });
+      const ticket = await tx.internalTicket.findUnique({ where: { id: ticketId }, include: { requestedBy: { select: { departmentId: true, branchId: true } }, targetDepartment: { select: { branchId: true } } } });
       if (!ticket) throw new NotFoundException('Ticket not found');
       const mentions = await resolveTicketMentions(this.groupsService, ticket, { ...principal, permissions: principal.permissions ?? [], branchId: principal.branchId ?? null }, dto.mentionUserIds ?? []);
 
@@ -1039,7 +1039,7 @@ export class InternalTicketsService {
 
       await this.logActivity(tx, ticketId, authorId, 'NOTE_ADDED', { noteId: note.id, mentions: mentionSnapshot(mentions) });
       if (!this.auditService) throw new AppException('RBAC_FORBIDDEN', 'Audit service is required', 403);
-      await this.auditService.record({ eventType: 'COMMENT', action: 'internal_ticket_note_added', actorId: authorId, branchId: ticket.targetDepartment.branchId, targetType: 'ticket_note', targetId: note.id, metadata: { ticketId, mentionCount: mentions.length } }, tx);
+      await this.auditService.record({ eventType: 'COMMENT', action: 'internal_ticket_note_added', actorId: authorId, branchId: ticketMentionBranch(ticket), targetType: 'ticket_note', targetId: note.id, metadata: { ticketId, mentionCount: mentions.length } }, tx);
       return { note, mentions, referenceNumber: ticket.referenceNumber };
     }).catch(async (error: unknown) => { await auditTicketMentionDenied(this.auditService, ticketId, authorId, error); throw error; });
     try {

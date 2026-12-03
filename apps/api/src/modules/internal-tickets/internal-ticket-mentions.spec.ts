@@ -15,19 +15,19 @@ const ticket = { id: 'ticket', status: 'IN_PROGRESS', requestedById: 'creator', 
 function staff(id: string, code = 'INTERNAL_MANAGER', departmentId = 'department', branchId = 'branch') {
   return { id, username: `handle.${id}`, nameEn: `Staff ${id}`, nameAr: `موظف ${id}`, email: `${id}@example.test`, departmentId, branchId, role: { id: code, code, nameEn: code, nameAr: 'دور' }, department: null, branch: null };
 }
-function setup() {
+function setup(record: any = ticket) {
   let committed = false, auditFails = false, notes = 0;
   const activities: any[] = [], audits: any[] = [], queued: any[] = [];
   const groups = new CommunicationGroupsService({ listStaffForBranch: async () => [staff('allowed'), staff('denied', 'INTERNAL_OFFICER'), staff('cross', 'INTERNAL_MANAGER', 'department', 'other-branch'), staff('other', 'INTERNAL_MANAGER', 'other-department'), staff('sender', 'ADMIN')] } as any, {} as any);
   // Group lists are irrelevant to direct user resolution but remain part of the real service boundary.
   (groups as any).repository.listVisible = async () => [];
   const tx = {
-    internalTicket: { findUnique: async () => ticket },
+    internalTicket: { findUnique: async () => record },
     ticketNote: { create: async ({ data }: any) => { notes++; return { ...data, id: 'note', createdAt: new Date() }; } },
     ticketActivity: { create: async ({ data }: any) => { activities.push(data); } },
   };
   const audit = { record: async (input: any, client: unknown) => { if (input.eventType !== 'SECURITY') assert.equal(client, tx); if (auditFails) throw new Error('Audit unavailable'); audits.push(input); } };
-  const service = new InternalTicketsService({ findById: async () => ticket, transaction: async (work: any) => { committed = false; const result = await work(tx); committed = true; return result; } } as any, {} as any,
+  const service = new InternalTicketsService({ findById: async () => record, transaction: async (work: any) => { committed = false; const result = await work(tx); committed = true; return result; } } as any, {} as any,
     { queueInternal: async (input: any) => { assert.equal(committed, true); queued.push(input); } } as any, groups, audit as any);
   return { service, activities, audits, queued, noteCount: () => notes, failAudit: () => { auditFails = true; } };
 }
@@ -64,6 +64,15 @@ test('mentioned participants receive no duplicate ordinary note notice', async (
   assert.equal(queued.filter((item) => item.recipientUserId === 'allowed').length, 2);
   assert.equal(queued.filter((item) => item.templateCode === 'internal_ticket.note_added').length, 1);
   assert.equal(queued.at(-1).recipientUserId, 'other-participant');
+});
+
+test('shared departments derive mention scope from stored requester branch and still reject cross-branch recipients', async () => {
+  const { service, audits } = setup({ ...ticket, targetDepartment: { branchId: null }, requestedBy: { departmentId: 'source-department', branchId: 'branch' } });
+  const actor = { ...sender, branchId: 'client-cannot-choose-this' };
+  assert.deepEqual((await service.mentionTargets('ticket', actor, 'handle.allowed')).targets.map(({ id }) => id), ['allowed']);
+  await service.addNote('ticket', 'sender', { content: 'Hi', mentionUserIds: ['allowed'] }, actor);
+  assert.equal(audits[0].branchId, 'branch');
+  await assert.rejects(service.addNote('ticket', 'sender', { content: 'Hi', mentionUserIds: ['cross'] }, actor), { code: 'COLLABORATION_TARGET_FORBIDDEN' });
 });
 
 test('a post-commit delivery queue failure does not report a saved note as failed', async () => {

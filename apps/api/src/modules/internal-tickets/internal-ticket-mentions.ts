@@ -4,7 +4,7 @@ import type { AuditService } from '../../core/audit.service.js';
 import type { CommunicationActor, CommunicationGroupsService, CommunicationTargetDto, ResolvedMention } from '../communication-groups/communication-groups.service.js';
 import type { NotificationsService } from '../notifications/notifications.service.js';
 
-export type TicketReadScope = { id: string; requestedById: string; assignedEmployeeId: string | null; targetDepartmentId: string; status: string; requestedBy?: { departmentId?: string | null }; targetDepartment?: { branchId?: string | null } };
+export type TicketReadScope = { id: string; requestedById: string; assignedEmployeeId: string | null; targetDepartmentId: string; status: string; requestedBy?: { departmentId?: string | null; branchId?: string | null }; targetDepartment?: { branchId?: string | null } };
 export type TicketReader = { userId: string; roleCode?: string | undefined; departmentId?: string | null | undefined };
 
 export function canReadInternalTicket(ticket: TicketReadScope, principal: TicketReader): boolean {
@@ -20,7 +20,7 @@ export function canReadInternalTicket(ticket: TicketReadScope, principal: Ticket
 
 export async function ticketMentionTargets(groups: CommunicationGroupsService, ticket: TicketReadScope, actor: CommunicationActor & TicketReader, query: string) {
   assertReader(ticket, actor);
-  const branchId = ticket.targetDepartment?.branchId;
+  const branchId = ticketMentionBranch(ticket);
   if (!branchId) throw forbidden();
   const data = await groups.targets(actor, branchId, query);
   return { ...data, targets: data.targets.filter((person) => person.type === 'USER' && person.id !== actor.userId && canReadInternalTicket(ticket, reader(person))), currentWatchers: [], capabilities: { canComment: true, canManage: false, canManageWatchers: false } };
@@ -30,9 +30,10 @@ export async function resolveTicketMentions(groups: CommunicationGroupsService |
   assertReader(ticket, actor);
   if (!Array.isArray(ids)) throw new AppException('VALIDATION_FAILED', 'Invalid mention recipients', HttpStatus.BAD_REQUEST);
   if (!ids.length) return [];
-  if (!groups || !ticket.targetDepartment?.branchId) throw forbidden();
+  const branchId = ticketMentionBranch(ticket);
+  if (!groups || !branchId) throw forbidden();
   if (ids.length > 20 || ids.some((id) => typeof id !== 'string' || !id.trim())) throw new AppException('VALIDATION_FAILED', 'Invalid mention recipients', HttpStatus.BAD_REQUEST);
-  const people = await groups.resolveMentions(actor, ticket.targetDepartment.branchId, [...new Set(ids)].map((id) => ({ type: 'USER', id })));
+  const people = await groups.resolveMentions(actor, branchId, [...new Set(ids)].map((id) => ({ type: 'USER', id })));
   if (people.some((person) => !canReadInternalTicket(ticket, { userId: person.userId, roleCode: person.roleCode, departmentId: person.departmentId }))) throw forbidden();
   return people;
 }
@@ -47,6 +48,7 @@ export async function notifyTicketMentions(notifications: NotificationsService |
 }
 
 export function mentionSnapshot(mentions: ResolvedMention[]) { return mentions.map(({ userId, nameEn, nameAr }) => ({ userId, name: nameEn, nameAr })); }
+export function ticketMentionBranch(ticket: TicketReadScope) { return ticket.targetDepartment?.branchId ?? ticket.requestedBy?.branchId ?? null; }
 export async function auditTicketMentionDenied(audit: AuditService | undefined, ticketId: string, actorId: string, error: unknown) {
   if (audit && error instanceof AppException && ['RBAC_FORBIDDEN', 'COLLABORATION_TARGET_FORBIDDEN'].includes(error.code)) await audit.record({ eventType: 'SECURITY', action: 'internal_ticket_collaboration_denied', actorId, targetType: 'INTERNAL_TICKET', targetId: ticketId, metadata: { code: error.code } });
 }

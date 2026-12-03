@@ -17,3 +17,5 @@ Passed: typecheck, lint/boundaries/wiring/source budgets, OpenAPI, build/final A
 No new access grants, schema, portal or workflow changes. No deployment performed. No backlog phase acceptance claimed. Next optional operational work: separately requested deployment and authenticated staff UAT; real provider/mailbox arrival remains Not Run.
 
 Deployment authorized by user on 2026-12-03. Release scope: commit the verified mention feature on codex/working-notes-mentions, merge the current production Redis retention fix without rewriting history, run release checks, trigger the existing production workflow, monitor validation/backup/build/health, and verify the public deployment SHA. No database schema change or production record mutation planned.
+
+Predeployment repair scope (T4_ARCHITECTURE): default departments are global (branch_id NULL), so mention resolution must fall back to the ticket requester's stored branch, never client/session input. Edit only internal-ticket mention helper/service + focused regression; rerun internal-ticket suite/typecheck/lint/OpenAPI before release. Release held until this passes.
