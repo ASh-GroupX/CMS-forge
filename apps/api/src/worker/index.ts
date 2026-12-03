@@ -13,7 +13,7 @@ import { SlaModule } from '../modules/sla/sla.module.js';
 import { TasksModule } from '../modules/tasks/tasks.module.js';
 import { TasksService } from '../modules/tasks/tasks.service.js';
 import { selectTaskEscalations } from '../modules/tasks/tasks.escalation.js';
-import { redisConnectionFromUrl, workerQueueNames, type WorkerJobPayload, type WorkerQueueName } from './queue.js';
+import { finishedJobRetention, redisConnectionFromUrl, workerQueueNames, type WorkerJobPayload, type WorkerQueueName } from './queue.js';
 import { runTaskNotificationBatchJob } from './task-notification-batches.js';
 
 @Module({
@@ -59,7 +59,7 @@ async function bootstrap(): Promise<void> {
         async (job) => {
           return processWorkerJob(queueName, job, app, logger);
         },
-        { connection },
+        { connection, ...finishedJobRetention },
       ),
   );
 

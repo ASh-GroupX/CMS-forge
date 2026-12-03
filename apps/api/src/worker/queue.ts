@@ -1,4 +1,4 @@
-import { Queue, type JobsOptions, type RedisOptions } from 'bullmq';
+import { Queue, type JobsOptions, type RedisOptions, type WorkerOptions } from 'bullmq';
 
 export const workerQueueNames = ['sla', 'notifications', 'attachments-scan'] as const;
 
@@ -7,6 +7,16 @@ export type WorkerJobPayload = Record<string, unknown>;
 export type WorkerQueue = Pick<Queue<WorkerJobPayload>, 'add' | 'close'>;
 export type WorkerQueueRegistry = Record<WorkerQueueName, WorkerQueue>;
 export type WorkerQueueFactory = (name: WorkerQueueName, connection: RedisOptions) => WorkerQueue;
+
+// Without a retention policy BullMQ keeps every finished job forever; the 30-60s schedulers had
+// piled up ~3M job hashes (4.3GB) in production Redis. Applied on the Worker so it covers every
+// producer and jobs already queued. Age-only on purpose: BullMQ trims `count` with no batch limit,
+// so a count against a large backlog deletes it all in one blocking Lua call. Age trimming removes
+// at most `limit` jobs per finished job, so an existing backlog drains gradually.
+export const finishedJobRetention = {
+  removeOnComplete: { age: 3_600, limit: 1_000 },
+  removeOnFail: { age: 7 * 24 * 3_600, limit: 1_000 },
+} satisfies Pick<WorkerOptions, 'removeOnComplete' | 'removeOnFail'>;
 
 export function redisConnectionFromUrl(redisUrl = process.env.REDIS_URL): RedisOptions {
   if (!redisUrl) {
