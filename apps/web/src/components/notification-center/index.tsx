@@ -71,7 +71,7 @@ export function NotificationCenter({
                       {t.labels.time}: <LocalTime locale={locale} value={queuedAt} />
                     </p>
                     <p className="mt-1 text-xs text-content-muted">
-                      {kind === 'task' ? t.labels.task : t.labels.complaint}: <bdi>{reference}</bdi>
+                      {kind === 'task' ? t.labels.task : kind === 'ticket' ? t.labels.ticket : t.labels.complaint}: <bdi>{reference}</bdi>
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       {status === 'unread' && markReadAction ? (
@@ -115,18 +115,19 @@ function notificationRow(item: StaffNotification, locale: Locale) {
     queuedAt: item.queuedAt,
     reference,
     title: item.payload.title ?? item.templateCode,
-    message: item.payload.message,
+    message: item.templateCode.endsWith('.mention') ? notificationCenterText[locale].mentioned : item.payload.message,
     href: href ? localeHref(href, locale) : null,
   };
 }
 
-function notificationKind(item: StaffNotification): 'sla' | 'task' | 'workflow' {
+function notificationKind(item: StaffNotification): 'sla' | 'task' | 'ticket' | 'workflow' {
+  if (item.templateCode.startsWith('internal_ticket.')) return 'ticket';
   if (item.templateCode.startsWith('task.') || item.targetType === 'TASK' || item.payload.targetType === 'TASK') return 'task';
   if (item.templateCode.includes('sla')) return 'sla';
   return 'workflow';
 }
 
-function notificationHref(item: StaffNotification, kind: 'sla' | 'task' | 'workflow'): string | null {
+function notificationHref(item: StaffNotification, kind: 'sla' | 'task' | 'ticket' | 'workflow'): string | null {
   const explicit = scopedHref(item.targetHref ?? item.payload.targetHref ?? item.payload.href);
   if (explicit) return explicit;
   const targetType = item.targetType ?? item.payload.targetType;

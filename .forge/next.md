@@ -1,8 +1,19 @@
-# Report status column selection
-Status: Complete; deployed and live revision verified
-Date: 2026-11-29
-Risk: Medium (presentation preferences only)
-Model tier: T3_HIGH
-SRS: REQ-REPORT-001, ARCH-UI-001, UI-DESIGN-001
+# Working Notes @mentions
+Status: Complete locally; not deployed
+Date: 2026-12-03
+Risk: High (recipient scope and internal collaboration)
+Model tier: T4_ARCHITECTURE
+SRS: REQ-COLLAB-001, REQ-COMMENTS-001, REQ-NOTIFY-001, REQ-RBAC-001, METHOD-AUDIT-001, METHOD-API-001, UI-DESIGN-001
 
-Enable existing shadcn checkbox state selector in Detailed Case Records Drill-Down. Show compatible states for selected record type, allow select/clear, save per-user browser preferences, retain global filters and four-column grid. Reset status paging when selection changes. Scope: report-status-board, report-column-selector, focused browser proof. Verify EN/AR selection, empty selection, pagination reset, type compatibility, save/reload; lint/typecheck/OpenAPI and existing board/workspace browser checks, fresh review, deploy under existing authorization.
+Completed bounded slices:
+1. Scoped name/username directory search; localized mention notices and ticket labels; complaint creator notice deduplication.
+2. Shared accessible @ picker, complaint note integration and saved mention display.
+3. Internal-ticket read/recipient policy, atomic note/activity/snapshot/audit, post-commit in-app/email notices and HTTP session/CSRF proof.
+4. OpenAPI routes/schemas and typed internal-note contracts client/server actions.
+5. Internal-ticket note integration, localized display and EN/AR browser proof for both forms.
+
+Passed: typecheck, lint/boundaries/wiring/source budgets, OpenAPI, build/final API compile, root tests/coverage, focused API/web suites, visual/accessibility, four mention browser scenarios with screenshot inspection, diff check. Detailed commands/counts, repaired failures and security self-check are in evidence.md.
+
+No new access grants, schema, portal or workflow changes. No deployment performed. No backlog phase acceptance claimed. Next optional operational work: separately requested deployment and authenticated staff UAT; real provider/mailbox arrival remains Not Run.
+
+Deployment authorized by user on 2026-12-03. Release scope: commit the verified mention feature on codex/working-notes-mentions, merge the current production Redis retention fix without rewriting history, run release checks, trigger the existing production workflow, monitor validation/backup/build/health, and verify the public deployment SHA. No database schema change or production record mutation planned.

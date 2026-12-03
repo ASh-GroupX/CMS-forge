@@ -13,6 +13,7 @@ import { TicketActionButtons } from './ticket-action-buttons';
 import { TicketNoteForm } from './ticket-note-form';
 import { TicketStopwatch } from '../ticket-stopwatch';
 import { TicketStatusExplanation } from './ticket-status-explanation';
+import { workingNotesText } from '../../../../i18n/staff-working-notes';
 
 export default async function TicketDetailPage({ params, searchParams }: {
   params: Promise<{ id: string }>;
@@ -44,17 +45,16 @@ export default async function TicketDetailPage({ params, searchParams }: {
       </Link>
       <div className="grid h-[calc(100vh-17rem)] min-h-[600px] grid-cols-1 md:grid-cols-[1fr_2fr] gap-6">
       
-      {/* LEFT PANE: Working Notes */}
       <div className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line-subtle bg-surface shadow-sm">
         <div className="border-b border-line-subtle bg-surface-canvas/50 px-4 py-3">
           <h3 className="font-semibold text-content-strong flex items-center gap-2">
             <FileText className="size-4 text-brand" />
-            Working Notes
+            {workingNotesText[locale].title}
           </h3>
         </div>
         <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 bg-surface/30">
           {!ticket.notes || ticket.notes.length === 0 ? (
-            <p className="text-sm text-content-muted text-center">No notes yet.</p>
+            <p className="text-sm text-content-muted text-center">{workingNotesText[locale].notesEmpty}</p>
           ) : (
             ticket.notes.map((note: any) => (
               <div key={note.id} className="flex min-w-0 gap-3">
@@ -63,10 +63,11 @@ export default async function TicketDetailPage({ params, searchParams }: {
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col rounded-xl rounded-tl-sm border border-line-subtle bg-surface p-3 shadow-sm">
                   <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-sm font-bold text-content-strong">{note.author?.nameEn || 'Unknown User'}</span>
+                    <span className="text-sm font-bold text-content-strong">{(isAr ? note.author?.nameAr || note.author?.nameEn : note.author?.nameEn) || workingNotesText[locale].unknownAuthor}</span>
                     <span className="text-[10px] font-medium text-content-muted">{new Date(note.createdAt).toLocaleString(isAr ? 'ar-JO' : 'en-US', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Amman' })}</span>
                   </div>
                   <p className="break-words text-sm leading-relaxed text-content-strong whitespace-pre-wrap [overflow-wrap:anywhere]">{note.content}</p>
+                  {ticket.activities?.filter((activity: any) => activity.action === 'NOTE_ADDED' && activity.details?.noteId === note.id && Array.isArray(activity.details?.mentions)).map((activity: any) => <p key={activity.id} aria-label={workingNotesText[locale].selected} className="mt-2 text-xs font-medium text-brand-strong">{activity.details.mentions.map((mention: { userId: string; name: string; nameAr: string }) => <bdi className="me-2 inline-block" key={mention.userId}>@{isAr ? mention.nameAr || mention.name : mention.name}</bdi>)}</p>)}
                   {note.attachments && note.attachments.length > 0 && (
                     <div className="mt-2 pt-2 border-t border-line-subtle flex flex-col gap-1.5">
                       <span className="text-xs font-bold text-content-muted">Attachments</span>
@@ -94,14 +95,12 @@ export default async function TicketDetailPage({ params, searchParams }: {
           )}
         </div>
         <div className="border-t border-line-subtle p-3 bg-surface-canvas">
-          <TicketNoteForm ticketId={id} />
+          <TicketNoteForm ticketId={id} locale={locale} />
         </div>
       </div>
 
-      {/* CENTER & RIGHT: Ticket details & Activity */}
       <div className="flex flex-col gap-4 overflow-y-auto pr-2">
         
-        {/* Ticket Header & Info */}
         <div className="flex flex-col gap-0 shrink-0 rounded-2xl border border-line-subtle bg-surface shadow-sm overflow-hidden">
           <div className="p-5">
             <div className="mb-4 flex items-start justify-between">

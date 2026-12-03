@@ -4,12 +4,18 @@ import React, { useState } from 'react';
 import { Send, Paperclip } from 'lucide-react';
 import { complaintDetailText } from '../../i18n/staff-complaint-detail';
 import { toast } from 'sonner';
-import { addStaffComplaintComment } from '../../lib/staff-complaint-comments-api';
+import { addStaffComplaintComment, type CollaborationMentionTarget } from '../../lib/staff-complaint-comments-api';
 import { staffAttachmentAccept, uploadStaffComplaintAttachments } from '../../lib/staff-attachments-api';
-import { NoteTextarea } from '../shared/note-textarea';
+import { MentionNoteInput } from '../shared/mention-note-input';
+import { workingNotesText } from '../../i18n/staff-working-notes';
+import { collaborationErrorMessage } from '../../i18n/staff-collaboration';
+import { Button } from '../ui/button';
 
 export function ComplaintNoteForm({ complaintId, locale }: { complaintId: string, locale: string }) {
   const text = complaintDetailText[locale === 'ar' ? 'ar' : 'en'];
+  const language = locale === 'ar' ? 'ar' : 'en';
+  const copy = workingNotesText[language];
+  const [mentions, setMentions] = useState<CollaborationMentionTarget[]>([]);
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
@@ -29,24 +35,25 @@ export function ComplaintNoteForm({ complaintId, locale }: { complaintId: string
       }
 
       if (content.trim()) {
-        const res = await addStaffComplaintComment(complaintId, { body: content, visibility: 'INTERNAL' });
+        const res = await addStaffComplaintComment(complaintId, { body: content, visibility: 'INTERNAL', mentionTargets: mentions });
         if (!res.ok) {
-          throw new Error(res.error.message);
+          throw new Error(collaborationErrorMessage(language, res.error.code));
         }
       }
       
       setContent('');
+      setMentions([]);
       if (failedAttachmentCount > 0) {
-        toast.warning(locale === 'ar' ? 'تم حفظ الملاحظة، لكن تعذر رفع بعض الصور. أعد المحاولة للملفات المتبقية.' : 'Note saved, but some images did not upload. Retry the remaining files.');
+        toast.warning(copy.partialUpload);
         return;
       }
       setFiles([]);
-      toast.success(locale === 'ar' ? 'تمت إضافة الملاحظة بنجاح' : 'Note added successfully');
+      toast.success(copy.success);
       
       // Reload page to reflect timeline changes
       window.location.reload();
-    } catch (err: any) {
-      toast.error(err.message || (locale === 'ar' ? 'فشل إضافة الملاحظة' : 'Failed to add note'));
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : collaborationErrorMessage(language, 'API_ERROR'));
     } finally {
       setLoading(false);
     }
@@ -59,7 +66,7 @@ export function ComplaintNoteForm({ complaintId, locale }: { complaintId: string
           {files.map((f, i) => (
             <div key={i} className="flex items-center gap-1.5 rounded-full bg-brand/10 px-3 py-1 text-xs font-medium text-brand">
               <span className="max-w-[150px] truncate">{f.name}</span>
-              <button type="button" onClick={() => setFiles(fs => fs.filter((_, idx) => idx !== i))} className="hover:text-brand-hover">&times;</button>
+              <Button variant="ghost" size="icon" aria-label={`${copy.removeFile}: ${f.name}`} type="button" disabled={loading} onClick={() => setFiles(fs => fs.filter((_, idx) => idx !== i))}>&times;</Button>
             </div>
           ))}
         </div>
@@ -68,7 +75,7 @@ export function ComplaintNoteForm({ complaintId, locale }: { complaintId: string
         onSubmit={handleSubmit}
         className="flex min-w-0 items-end gap-2 rounded-xl border border-line-subtle bg-surface px-3 py-2 focus-within:border-brand focus-within:ring-1 focus-within:ring-brand"
       >
-        <button 
+        <Button variant="ghost" size="icon"
           type="button"
           aria-label={text.sections.attachments}
           onClick={() => fileInputRef.current?.click()}
@@ -76,7 +83,7 @@ export function ComplaintNoteForm({ complaintId, locale }: { complaintId: string
           disabled={loading}
         >
           <Paperclip className="size-4" />
-        </button>
+        </Button>
         <input 
           type="file"
           multiple
@@ -85,22 +92,23 @@ export function ComplaintNoteForm({ complaintId, locale }: { complaintId: string
           ref={fileInputRef}
           onChange={(e) => setFiles(Array.from(e.target.files || []))}
         />
-        <NoteTextarea
-          aria-label={text.sections.internalComments}
-          name="note" 
-          placeholder={locale === 'ar' ? 'أضف ملاحظة...' : 'Add a note...'}
+        <MentionNoteInput
+          complaintId={complaintId}
+          locale={language}
+          label={text.sections.internalComments}
           value={content}
-          onChange={(e) => setContent(e.target.value)}
+          onChange={setContent}
+          onTargetsChange={setMentions}
           disabled={loading}
         />
-        <button 
+        <Button size="icon"
           aria-label={text.workflow.submit}
           type="submit" 
           className="shrink-0 rounded-md bg-brand p-1.5 text-white hover:bg-brand-hover disabled:opacity-50"
           disabled={loading || (!content.trim() && files.length === 0)}
         >
           <Send className="size-3.5" />
-        </button>
+        </Button>
       </form>
     </div>
   );

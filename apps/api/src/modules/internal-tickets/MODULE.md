@@ -34,6 +34,8 @@ module's boundary so you can work in a fresh context without scanning the tree.
 - `modules/auth`
 - `modules/attachments`
 - `modules/notifications` (post-commit in-app dispatch only)
+- `modules/communication-groups` public service for staff search and resolution;
+  the internal-ticket read policy additionally validates every recipient.
 - Other modules' public services only. Never import another module repository,
   `dto/`, or Prisma model type.
 
@@ -41,6 +43,7 @@ module's boundary so you can work in a fresh context without scanning the tree.
 
 - REQ-FILES-001
 - REQ-NOTIFY-001
+- REQ-COLLAB-001 (direct staff mentions; snapshots in NOTE_ADDED activity details)
 - METHOD-AUDIT-001
 - METHOD-API-001
 - METHOD-TEST-001

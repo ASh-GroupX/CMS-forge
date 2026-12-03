@@ -85,6 +85,19 @@ function actor(userId: string, permissions: string[] = []): CommunicationActor {
   return { userId, roleCode: 'ADMIN', branchId: 'branch_1', permissions };
 }
 
+test('username search finds eligible staff without exposing usernames or granting cross-branch access', async () => {
+  const repository = {
+    listStaffForBranch: async () => [{ ...staff('allowed'), username: 'waleed.staff' }, { ...staff('denied'), username: 'waleed.other', branchId: 'branch_2' }],
+    listVisible: async () => [],
+  } as unknown as CommunicationGroupsRepository;
+  const service = new CommunicationGroupsService(repository, {} as never);
+  const result = await service.targets(actor('sender'), 'branch_1', 'WALEED');
+  assert.deepEqual(result.targets.map(({ id }) => id), ['allowed']);
+  assert.equal(JSON.stringify(result).includes('waleed.staff'), false);
+  assert.equal((await service.resolveMentions(actor('sender'), 'branch_1', [{ type: 'USER', id: 'allowed' }]))[0]?.userId, 'allowed');
+  await assert.rejects(service.resolveMentions(actor('sender'), 'branch_1', [{ type: 'USER', id: 'denied' }]), (error: unknown) => (error as { code: string }).code === 'COLLABORATION_TARGET_FORBIDDEN');
+});
+
 function staff(id: string) {
   return { id, email: `${id}@example.test`, nameEn: 'Member', nameAr: 'عضو', branchId: 'branch_1', departmentId: null, role: { id: 'role_1', code: 'CR_OFFICER', nameEn: 'Officer', nameAr: 'موظف' }, department: null };
 }

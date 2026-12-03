@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
+import { requestTicketMentionTargets, requestTicketNote, type InternalTicketNoteRequest } from '../../../../packages/contracts/src/internal-ticket-notes-client';
 
 // Base URL for the API layer (since Next.js runs on 4000 usually, API is 3000)
 const API_BASE_URL = process.env.API_URL || 'http://localhost:3000';
@@ -9,9 +10,11 @@ const API_BASE_URL = process.env.API_URL || 'http://localhost:3000';
 async function getAuthHeaders() {
   const cookieStore = await cookies();
   const token = cookieStore.get('cms_staff_session')?.value || '';
+  const csrf = cookieStore.get('cms_csrf_token')?.value || '';
   return {
     'Content-Type': 'application/json',
-    'Cookie': `cms_staff_session=${token}`
+    'Cookie': `cms_staff_session=${token}; cms_csrf_token=${csrf}`,
+    'x-csrf-token': csrf,
   };
 }
 
@@ -132,16 +135,15 @@ export async function assignTicket(id: string, employeeId: string) {
   return res.json();
 }
 
-export async function addTicketNote(id: string, content: string, attachments?: any[]) {
-  const res = await fetch(`${API_BASE_URL}/internal-tickets/${id}/notes`, {
-    method: 'POST',
-    headers: await getAuthHeaders(),
-    body: JSON.stringify({ content, attachments }),
-    cache: 'no-store',
-  });
-  if (!res.ok) throw new Error('Failed to add note');
+export async function getTicketMentionTargets(id: string, query: string) {
+  return requestTicketMentionTargets(id, query, { apiUrl: API_BASE_URL, headers: await getAuthHeaders() });
+}
+
+export async function addTicketNote(id: string, content: string, attachments: InternalTicketNoteRequest['attachments'] = [], mentionUserIds: string[] = []) {
+  const result = await requestTicketNote(id, { content, attachments, mentionUserIds }, { apiUrl: API_BASE_URL, headers: await getAuthHeaders() });
+  if (!result.ok) return result;
   revalidatePath(`/internal-tickets/${id}`);
-  return res.json();
+  return result;
 }
 
 export async function approveRequestTicket(ticketId: string) {

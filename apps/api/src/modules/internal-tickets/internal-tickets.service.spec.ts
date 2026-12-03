@@ -74,7 +74,7 @@ test('adding a note notifies each participant once after commit and excludes the
   const calls: any[] = [];
   let committed = false;
   const tx = {
-    internalTicket: { findUnique: async () => ({ id: 'ticket-1' }) },
+    internalTicket: { findUnique: async () => ({ id: 'ticket-1', requestedById: 'author', targetDepartment: { branchId: 'branch-1' } }) },
     ticketNote: { create: async () => ({ id: 'note-1' }) },
     ticketActivity: { create: async () => ({}) },
   };
@@ -97,9 +97,9 @@ test('adding a note notifies each participant once after commit and excludes the
       return {};
     },
   };
-  const service = new InternalTicketsService(repository as any, null as any, notifications as any);
+  const service = new InternalTicketsService(repository as any, null as any, notifications as any, undefined, { record: async () => undefined } as any);
 
-  await service.addNote('ticket-1', 'author', { content: 'Please respond' });
+  await service.addNote('ticket-1', 'author', { content: 'Please respond' }, { userId: 'author', roleCode: 'ADMIN' });
 
   assert.deepEqual(calls.map((call) => call.recipientUserId).sort(), ['assignee', 'creator', 'department-user']);
   assert.ok(calls.every((call) => call.payload.href === '/internal-tickets/ticket-1'));

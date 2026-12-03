@@ -6,7 +6,7 @@ import { AppException } from '../../core/http-kernel.js';
 import { isPublicHttpUrl } from '../attachments/attachment-storage.port.js';
 import { InternalTicketsService } from './internal-tickets.service.js';
 import { CreateInternalTicketDto } from './dto/create-internal-ticket.dto.js';
-import { TransferTicketDto, AssignTicketDto, ResolveTicketDto, WaitTicketDto, RejectTicketDto, AddNoteDto } from './dto/update-internal-ticket.dto.js';
+import { TransferTicketDto, AssignTicketDto, ResolveTicketDto, WaitTicketDto, RejectTicketDto } from './dto/update-internal-ticket.dto.js';
 
 @UseGuards(SessionAuthGuard)
 @Controller('internal-tickets')
@@ -169,12 +169,6 @@ export class InternalTicketsController {
   async resolve(@Param('id') id: string, @Req() req: AuthenticatedRequest, @Body() dto: ResolveTicketDto) {
     const employeeId = req.principal!.userId;
     return this.service.resolve(id, employeeId, dto);
-  }
-
-  @Post(':id/notes')
-  async addNote(@Param('id') id: string, @Req() req: AuthenticatedRequest, @Body() dto: AddNoteDto) {
-    const userId = req.principal!.userId;
-    return this.service.addNote(id, userId, dto);
   }
 
   @Post(':id/accept')

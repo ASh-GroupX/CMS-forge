@@ -5,6 +5,7 @@ import { PrismaService } from '../../core/http-kernel.js';
 const staffSelect = {
   id: true,
   email: true,
+  username: true,
   nameEn: true,
   nameAr: true,
   branchId: true,

@@ -34,7 +34,7 @@ export async function createComplaintComment(deps: Deps, input: CreateComplaintC
     await deps.notifications?.queueCollaboration({ recordType: 'COMPLAINT', recordId: complaint.id, complaintId: complaint.id, href: `/complaints/${complaint.id}?tab=communication`, title: complaint.subject, excerpt: committed.comment.body, confidential: false, eventKey: `complaint-comment:${committed.comment.id}`, mentions: committed.mentions, watchers });
     if (committed.task && assignment) await deps.notifications?.queueCollaboration({ recordType: 'TASK', recordId: committed.task.id, complaintId: complaint.id, href: `/tasks/${committed.task.id}`, title: committed.task.title, excerpt: null, confidential: committed.task.confidentialityLevel !== 'NORMAL', eventKey: `task-assigned:${committed.task.id}`, assignment, mentions: [], watchers: [] });
   }
-  if (internal && complaint?.createdById && complaint.createdById !== input.actorId && deps.notifications) {
+  if (internal && complaint?.createdById && complaint.createdById !== input.actorId && !mentions.some((person) => person.userId === complaint.createdById) && deps.notifications) {
     try {
       await deps.notifications.queueInternal({
         complaintId: complaint.id,

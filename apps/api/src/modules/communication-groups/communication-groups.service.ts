@@ -8,7 +8,7 @@ import { CommunicationGroupsRepository, type CommunicationGroupRecord, type Comm
 
 export type CommunicationActor = { userId: string; roleCode: string; branchId: string | null; permissions: string[] };
 export type MentionTarget = { type: 'USER' | 'SYSTEM_ROLE' | 'SYSTEM_DEPARTMENT' | 'CUSTOM_GROUP'; id: string };
-export type ResolvedMention = { userId: string; email: string | null; nameEn: string; nameAr: string; source: CollaborationMentionSource; sourceId: string | null; sourceLabel: string };
+export type ResolvedMention = { userId: string; email: string | null; nameEn: string; nameAr: string; roleCode?: string; departmentId?: string | null; branchId?: string | null; source: CollaborationMentionSource; sourceId: string | null; sourceLabel: string };
 export type CommunicationTargetDto = { id: string; type: MentionTarget['type']; label: string; labelAr: string; recipientCount: number } & Partial<ReturnType<typeof staffContext>>;
 export type CommunicationTargetsResponse = { targets: CommunicationTargetDto[]; recipientLimit: number; confirmationRequiredAbove: number };
 type AuditContext = { actorId?: string | null; correlationId?: string | null; ipAddress?: string | null; userAgent?: string | null };
@@ -65,14 +65,14 @@ export class CommunicationGroupsService {
     const [staff, groups] = await Promise.all([this.eligibleStaff(branchId), this.repository.listVisible(actor.userId)]);
     const normalizedQuery = query.trim().toLocaleLowerCase();
     const eligibleIds = new Set(staff.map((person) => person.id));
-    const direct = staff.map((person) => target(person.id, 'USER', person.nameEn, person.nameAr, 1, staffContext(person)));
+    const direct = staff.filter((person) => !normalizedQuery || `${person.nameEn} ${person.nameAr} ${person.username ?? ''}`.toLocaleLowerCase().includes(normalizedQuery)).map((person) => target(person.id, 'USER', person.nameEn, person.nameAr, 1, staffContext(person)));
     const roles = uniqueGroups(staff, (person) => person.role.id).map((people) => target(people[0]!.role.id, 'SYSTEM_ROLE', people[0]!.role.nameEn, people[0]!.role.nameAr, people.length));
     const departments = uniqueGroups(staff.filter((person) => person.department), (person) => person.departmentId!).map((people) => target(people[0]!.departmentId!, 'SYSTEM_DEPARTMENT', people[0]!.department!.nameEn, people[0]!.department!.nameAr, people.length));
     const custom = groups.map((group) => target(group.id, 'CUSTOM_GROUP', group.name, group.name, group.members.filter(({ user }) => eligibleIds.has(user.id)).length)).filter((item) => item.recipientCount > 0);
     const groupsOnly = [...roles, ...departments, ...custom];
     const candidates = normalizedQuery.length >= 2 ? [...groupsOnly, ...direct] : groupsOnly;
     const items = candidates
-      .filter((item) => !normalizedQuery || `${item.label} ${item.labelAr}`.toLocaleLowerCase().includes(normalizedQuery))
+      .filter((item) => item.type === 'USER' || !normalizedQuery || `${item.label} ${item.labelAr}`.toLocaleLowerCase().includes(normalizedQuery))
       .sort((left, right) => left.label.localeCompare(right.label))
       .slice(0, 20);
     return { targets: items, recipientLimit: MAX_RECIPIENTS, confirmationRequiredAbove: CONFIRM_ABOVE };
@@ -156,7 +156,7 @@ function uniqueGroups(staff: CommunicationStaffRecord[], key: (person: Communica
 }
 
 function mention(person: CommunicationStaffRecord, source: CollaborationMentionSource, sourceId: string | null, sourceLabel: string): ResolvedMention {
-  return { userId: person.id, email: person.email, nameEn: person.nameEn, nameAr: person.nameAr, source, sourceId, sourceLabel };
+  return { userId: person.id, email: person.email, nameEn: person.nameEn, nameAr: person.nameAr, roleCode: person.role.code, departmentId: person.departmentId, branchId: person.branchId, source, sourceId, sourceLabel };
 }
 
 function target(id: string, type: MentionTarget['type'], label: string, labelAr: string, recipientCount: number, context: Partial<ReturnType<typeof staffContext>> = {}): CommunicationTargetDto {

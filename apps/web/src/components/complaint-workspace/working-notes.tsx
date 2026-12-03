@@ -4,6 +4,7 @@ import type { Locale } from '../../i18n/staff-shell';
 import { Paperclip } from 'lucide-react';
 import type { StaffComplaintComment } from '../../lib/staff-complaint-comments-api';
 import type { ComplaintTimelineItem } from '../../lib/staff-complaint-timeline-api';
+import { workingNotesText } from '../../i18n/staff-working-notes';
 
 export function WorkingNotesList({ timeline, complaintId, comments, locale = 'en', timeZone = 'UTC' }: { locale?: Locale; timeZone?: string; timeline: ComplaintTimelineItem[]; complaintId: string; comments?: StaffComplaintComment[] | null | undefined }) {
   const text = complaintDetailText[locale];
@@ -31,6 +32,7 @@ export function WorkingNotesList({ timeline, complaintId, comments, locale = 'en
     <div className="flex flex-col gap-4">
       {notes.map((note) => {
         const isAttachment = note.type === 'ATTACHMENT';
+        const mentions = comments?.find((comment) => comment.id === note.id && comment.visibility === 'INTERNAL')?.mentions ?? [];
         
         return (
           <div key={note.id} className="flex min-w-0 gap-3">
@@ -57,6 +59,7 @@ export function WorkingNotesList({ timeline, complaintId, comments, locale = 'en
                   {note.body || note.summary}
                 </p>
               )}
+              {mentions.length ? <p className="mt-2 text-xs font-medium text-brand-strong" aria-label={workingNotesText[locale].selected}>{mentions.map((mention) => <bdi className="me-2 inline-block" key={mention.userId}>@{locale === 'ar' ? mention.nameAr || mention.name : mention.name || mention.nameAr}</bdi>)}</p> : null}
 
               {isAttachment && note.related?.id && (
                 <div className={!isAttachment ? "mt-2 pt-2 border-t border-line-subtle flex flex-col gap-1.5" : "flex flex-col gap-1.5"}>

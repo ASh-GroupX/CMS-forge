@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsOptional, IsInt, Min, Max, IsArray, ValidateNested } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsInt, Min, Max, IsArray, ValidateNested, ArrayMaxSize } from 'class-validator';
 import { Type } from 'class-transformer';
 import { UploadTicketAttachmentDto } from './upload-attachment.dto.js';
 
@@ -74,6 +74,12 @@ export class RejectTicketDto {
 }
 
 export class AddNoteDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  mentionUserIds?: string[];
+
   @IsString()
   @IsNotEmpty()
   content: string;

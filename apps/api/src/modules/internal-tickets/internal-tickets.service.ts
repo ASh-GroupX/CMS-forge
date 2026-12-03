@@ -10,6 +10,9 @@ import { AttachmentsService } from '../attachments/attachments.service.js';
 import { UploadTicketAttachmentDto } from './dto/upload-attachment.dto.js';
 import { auditPhoneTicketCreate, enforcePhoneRule, normalizeTicketPhone, phoneMatches } from './internal-ticket-phone-rule.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { CommunicationGroupsService } from '../communication-groups/communication-groups.service.js';
+import { AuditService } from '../../core/audit.service.js';
+import { auditTicketMentionDenied, canReadInternalTicket, mentionSnapshot, notifyTicketMentions, resolveTicketMentions, ticketMentionTargets } from './internal-ticket-mentions.js';
 
 const MAX_ATTACHMENT_SIZE = 5 * 1024 * 1024;
 
@@ -51,6 +54,8 @@ export class InternalTicketsService {
     private readonly repository: InternalTicketsRepository,
     private readonly attachmentsService: AttachmentsService,
     @Inject(NotificationsService) private readonly notificationsService?: NotificationsService,
+    @Inject(CommunicationGroupsService) private readonly groupsService?: CommunicationGroupsService,
+    @Inject(AuditService) private readonly auditService?: AuditService,
   ) {}
 
   async exportPage(branchIds: string[] | null, limit: number, cursor?: string) {
@@ -138,7 +143,7 @@ export class InternalTicketsService {
     });
   }
 
-  private async notifyParticipants(ticketId: string, actorId: string, event: 'created' | 'note', eventId: string) {
+  private async notifyParticipants(ticketId: string, actorId: string, event: 'created' | 'note', eventId: string, mentionedIds: string[] = []) {
     const notificationsService = this.notificationsService;
     if (!notificationsService || typeof this.repository.notificationContext !== 'function') return;
     try {
@@ -149,7 +154,7 @@ export class InternalTicketsService {
         context.assignedEmployeeId,
         context.requestedEmployeeId,
         ...context.targetDepartment.users.map((user) => user.id),
-      ].filter((id): id is string => Boolean(id) && id !== actorId));
+      ].filter((id): id is string => Boolean(id) && id !== actorId && !mentionedIds.includes(id!)));
       const title = event === 'created' ? 'New internal ticket · تذكرة داخلية جديدة' : 'New ticket note · ملاحظة جديدة على التذكرة';
       const message = event === 'created'
         ? `${context.referenceNumber}: ${context.title}`
@@ -994,27 +999,31 @@ export class InternalTicketsService {
     });
     if (!ticket) throw new NotFoundException('Ticket not found');
 
-    if (principal && principal.roleCode !== 'ADMIN') {
-      const isTeamTicket = ticket.targetDepartmentId === principal.departmentId && !ticket.assignedEmployeeId && ['ASSIGNED', 'IN_PROGRESS', 'WAITING', 'RESOLVED'].includes(ticket.status);
-      if (principal.roleCode === 'INTERNAL_OFFICER' && principal.userId !== ticket.requestedById && principal.userId !== ticket.assignedEmployeeId && !isTeamTicket) {
-        throw new AppException('RBAC_FORBIDDEN', 'Forbidden', 403);
-      }
-      const isTargetDept = Boolean(principal.departmentId && principal.departmentId === ticket.targetDepartmentId);
-      const isRequester = Boolean(principal.userId === ticket.requestedById || (principal.departmentId && principal.departmentId === (ticket as any).requestedBy?.departmentId));
-      const isAssigned = Boolean(principal.userId === ticket.assignedEmployeeId);
-
-      if (!isTargetDept && !isRequester && !isAssigned) {
-        throw new AppException('RBAC_FORBIDDEN', 'Access to ticket belonging to another department is forbidden', 403);
-      }
+    if (principal && !canReadInternalTicket(ticket as any, principal)) {
+      const denied = new AppException('RBAC_FORBIDDEN', 'Forbidden', 403);
+      await auditTicketMentionDenied(this.auditService, ticketId, principal.userId, denied);
+      throw denied;
     }
 
     return ticket;
   }
 
-  async addNote(ticketId: string, authorId: string, dto: AddNoteDto) {
-    const note = await this.repository.transaction(async (tx) => {
-      const ticket = await tx.internalTicket.findUnique({ where: { id: ticketId } });
+  async mentionTargets(ticketId: string, principal: any, query: string) {
+    const ticket = await this.getTicket(ticketId, principal);
+    if (!this.groupsService) throw new AppException('COLLABORATION_TARGET_FORBIDDEN', 'Forbidden', 403);
+    return ticketMentionTargets(this.groupsService, ticket as any, { ...principal, permissions: principal.permissions ?? [], branchId: principal.branchId ?? null }, query);
+  }
+
+  async addNote(ticketId: string, authorId: string, dto: AddNoteDto, principal: any) {
+    if (!principal || principal.userId !== authorId) {
+      const denied = new AppException('RBAC_FORBIDDEN', 'Forbidden', 403);
+      await auditTicketMentionDenied(this.auditService, ticketId, principal?.userId ?? authorId, denied);
+      throw denied;
+    }
+    const committed = await this.repository.transaction(async (tx) => {
+      const ticket = await tx.internalTicket.findUnique({ where: { id: ticketId }, include: { requestedBy: { select: { departmentId: true } }, targetDepartment: { select: { branchId: true } } } });
       if (!ticket) throw new NotFoundException('Ticket not found');
+      const mentions = await resolveTicketMentions(this.groupsService, ticket, { ...principal, permissions: principal.permissions ?? [], branchId: principal.branchId ?? null }, dto.mentionUserIds ?? []);
 
       const note = await tx.ticketNote.create({
         data: {
@@ -1028,11 +1037,18 @@ export class InternalTicketsService {
         await this.storeNoteAttachments(tx, note.id, authorId, dto.attachments);
       }
 
-      await this.logActivity(tx, ticketId, authorId, 'NOTE_ADDED', { noteId: note.id });
-      return note;
-    });
-    await this.notifyParticipants(ticketId, authorId, 'note', note.id);
-    return note;
+      await this.logActivity(tx, ticketId, authorId, 'NOTE_ADDED', { noteId: note.id, mentions: mentionSnapshot(mentions) });
+      if (!this.auditService) throw new AppException('RBAC_FORBIDDEN', 'Audit service is required', 403);
+      await this.auditService.record({ eventType: 'COMMENT', action: 'internal_ticket_note_added', actorId: authorId, branchId: ticket.targetDepartment.branchId, targetType: 'ticket_note', targetId: note.id, metadata: { ticketId, mentionCount: mentions.length } }, tx);
+      return { note, mentions, referenceNumber: ticket.referenceNumber };
+    }).catch(async (error: unknown) => { await auditTicketMentionDenied(this.auditService, ticketId, authorId, error); throw error; });
+    try {
+      await notifyTicketMentions(this.notificationsService, ticketId, committed.note.id, committed.mentions, committed.referenceNumber);
+    } catch {
+      this.logger.error(`Failed to enqueue internal-ticket mention notifications for ${ticketId}`);
+    }
+    await this.notifyParticipants(ticketId, authorId, 'note', committed.note.id, committed.mentions.map((person) => person.userId));
+    return { ...committed.note, mentions: mentionSnapshot(committed.mentions) };
   }
 
   async acceptTicket(ticketId: string, employeeId: string) {

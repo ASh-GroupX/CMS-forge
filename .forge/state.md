@@ -1,12 +1,10 @@
 # Current State
-Date: 2026-11-29
-Status: Saved report status checkboxes deployed at d202a741e2a85451a5c77db529ab75546036b39e
-Risk: Medium (presentation preferences only)
+Date: 2026-12-03
+Status: Working Notes mentions release in progress; deployment authorized
+Risk: High (internal collaboration and production release)
 
-- Detailed Case Records Drill-Down now offers state checkboxes, Select all, Clear selection, and explicit Save columns.
-- Saved state choices are isolated per user/browser, survive reload, and retain hidden choices when changing record type or global status.
-- Selector respects global status/type scope; empty selection has a recovery instruction. Selection resets status paging; grid and independent card scrolling remain.
-- Passed web 255/255, API reports 54/54, focused EN/AR workspace browser tests, standalone report browser 46 assertions, typecheck, lint, OpenAPI, build, and diff check. EN/AR screenshots inspected.
-- Fresh reviewer confirmed status-intersection blocker repaired, no remaining blocker.
-- Backend authorization, query scope, audit, and portal projections unchanged. No record data stored in preferences.
-- Production run 46235059071 passed validation and deployment. Live health returned 200 with exact revision. Signed-in live UAT Not Run. Existing outputs/tmp/uploads excluded.
+- Mention implementation and proof are complete; detailed evidence remains in evidence.md.
+- Current production includes 895d3e1, a Redis/BullMQ retention fix not yet in the working branch. Preserve it through a normal merge before release.
+- Release uses the existing GitHub production workflow with validation, pre-migration backup, container health and exact public revision checks.
+- No new schema migration or live business data mutation planned. Real mailbox delivery and authenticated staff UAT remain Not Run.
+- Existing untracked outputs/tmp/uploads are excluded from commits.
