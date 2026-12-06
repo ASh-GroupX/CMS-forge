@@ -1,10 +1,12 @@
 # Current State
-Date: 2026-12-03
-Status: Working Notes mentions deployed and live revision verified
-Risk: High (internal collaboration)
+Date: 2026-12-06
+Status: Admin hub verified locally; country foundations in progress
+Risk: High (country isolation and super-admin authority)
 
-- Production revision: 0da1f9c739594685530c9a0dfd4b7b4fe0a2d28e; workflow 47120295438 Passed validation and deployment, including pre-migration backup, all-service health and revision gates.
-- Complaint/internal-ticket Working Notes support @name/@username selection, saved mentions and linked notifications in EN/AR. Recipients follow existing read/branch policy; mentions never grant authority. Shared departments use the stored requester branch. Existing Redis retention fix is preserved.
-- Notes/history snapshots/audit commit atomically; notifications enqueue after commit. Local feature proofs Passed as recorded; final release checks include internal-ticket API 26/26, worker 21/21, typecheck, lint and OpenAPI.
-- Public landing and /api/health returned 200 with exact release SHA; databaseConfigured and redisConfigured true. Signed-out mention lookup returned 401. Temporary container-switch 502 recovered.
-- No live business data mutated in verification. Not Run: authenticated live UAT, actual mailbox arrival and independent backup restore. Existing untracked outputs/tmp/uploads remain excluded. Evidence-only follow-up stays on the source branch without redeploying.
+- User confirmed ksa.cms.alobaidi-car.com and iraq.cms.alobaidi-car.com, fully separate tickets/users/roles/settings, country admins and one central super admin. Jordan migration deferred.
+- User accepted the existing VPS with CPU/memory limits. Hostinger DNS access verified read-only. Only the existing Jordan VPS is listed; SSH using an existing local identity succeeded. No DNS, server or production data mutations made.
+- Private GitHub repositories created: ASh-GroupX/CMS-Internal-KSA and CMS-Internal-Iraq; source population pending. Existing Git credential-manager authentication used without exposing credentials.
+- Categorized searchable EN/AR admin hub implemented on codex/country-cms-foundation. Passed: sequential web shell 259/259, typecheck, lint/boundaries, OpenAPI, 96 visual previews, 24 accessibility previews, 5 performance previews; hydrated EN/AR 1440/1280/1024/768/390 proof with search/empty/reset, keyboard, restricted-session links and axe. Screenshots inspected; fixed Arabic narrow-width text shrink.
+- Failed: default local production build crashed with V8/Turbopack out-of-memory while host free physical memory was under 400 MB. Initial parallel web tests also hit esbuild memory exhaustion; full sequential rerun Passed. No build pass claimed. Source staging/country CI will supply further proof.
+- Next: populate repositories without credentials/uploads/production data or Jordan auto-deploy; implement and verify reduced internal-only runtime, clean country bootstrap, bounded Compose resources, central super-admin trust. No country launch or phase acceptance claimed.
+- Existing outputs/tmp/uploads remain untouched and excluded.

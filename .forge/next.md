@@ -1,14 +1,18 @@
-# Working Notes @mentions
-Status: Complete; deployed and live revision verified
-Date: 2026-12-03
-Risk: High (recipient scope and internal collaboration)
+# Saudi / Iraq internal CMS and admin organization
+Date: 2026-12-06
+Status: In progress — bounded implementation plan
+Risk: High (country isolation); Medium (admin navigation)
 Model tier: T4_ARCHITECTURE
-SRS: REQ-COLLAB-001, REQ-COMMENTS-001, REQ-NOTIFY-001, REQ-RBAC-001, METHOD-AUDIT-001, METHOD-API-001, UI-DESIGN-001
+SRS: REQ-ADMIN-001, REQ-RBAC-001, ARCH-UI-001, UI-DESIGN-001, METHOD-API-001
 
-Working Notes @name/@username mentions are deployed for complaints and internal tickets. Search/selection, saved snapshots, localized linked in-app notifications, and queued email use server-authorized recipients. Shared departments derive scope from the stored requester branch. Existing production Redis retention fix is preserved.
+User requests Saudi and Iraq subdomains containing internal tickets only, and clear categorized administration.
 
-Release: 0da1f9c739594685530c9a0dfd4b7b4fe0a2d28e.
-Workflow: https://github.com/ASh-GroupX/CMS-forge/actions/runs/47120295438 — validation and VPS deployment Passed, including backup/health/revision gates.
-Passed: local feature/release proof in evidence.md, public landing/health 200 with exact release revision, signed-out mention lookup 401. Temporary rollout gateway error recovered.
+Step A (four source files plus tests): searchable categorized admin hub using existing generated shadcn primitives, localized copy and existing server-session permissions. Users, roles/permissions, organization, internal rules/fields/routing/reference lists, notifications and integrations have working links. CRM/booking controls stay in their own category on the existing full CMS. Missing principal exposes no links.
 
-Not Run: authenticated live staff mention UAT, real mailbox arrival, independent backup restore. No further deployment work remains. No backlog phase acceptance claimed. Existing outputs/tmp/uploads untouched.
+Confirmed: ksa.cms.alobaidi-car.com and iraq.cms.alobaidi-car.com. Fully separate users, roles, tickets, settings and country administrators; a super admin controls both. Private repositories ASh-GroupX/CMS-Internal-KSA and CMS-Internal-Iraq were created. User explicitly accepted the current VPS with CPU/memory limits: isolate country containers/database/cache/storage/network/ports and releases; physical resources remain shared. Jordan migration is deferred; do not change Jordan production DNS or deploy changes to its stack.
+
+Step B (replan before coding): prepare country repository provisioning and isolation architecture in a bounded change (runbook, country manifest/configuration and proof). Prefer isolated per-country stacks over adding tenant filters to the large CRM. Shared super-admin control requires its own authenticated, audited service boundary, never shared country cookies or a frontend selector that grants access. No initial production data copy. GitHub connector can read/write existing repositories but has no create-repository tool; CLI signed out, browser fallback being checked.
+
+Step C: internal-only application/API profile, bounded and tested before country launch. Step D: separately reviewed super-admin control, provisioning, operational proof. DNS/hosting account access and capacity are still required for deployment. Do not claim these steps implemented from a runbook or an empty repository.
+
+Proof A: hub/web shell tests, typecheck, lint/boundaries, openapi:check; Playwright EN/AR responsive screenshots, keyboard and axe; inspect screenshots against existing admin design tokens. Record actual results. Country isolation and production deployment remain pending.
