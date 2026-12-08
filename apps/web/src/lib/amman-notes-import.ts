@@ -15,6 +15,12 @@ export type AmmanImportRow = {
 export type ImportDecision = { row: AmmanImportRow; startTime?: string; reason?: string };
 export type AmmanPeriodicRow = AmmanImportRow & { sourceMileageKm: number };
 export const PERIODIC_MILEAGES = [1000, 5000, ...Array.from({ length: 15 }, (_, index) => (index + 1) * 10000)];
+// Maintenance type IDs that exist in the database for periodic service. Add an entry here when a new interval type is created.
+export const PERIODIC_MAINTENANCE_TYPE_IDS: Record<number, string> = {
+  10000: 'maint_periodic_10k',
+  20000: 'maint_periodic_20k',
+  40000: 'maint_periodic_40k',
+};
 export function closestPeriodicMileage(value: number): number {
   return PERIODIC_MILEAGES.reduce((best, next) => Math.abs(next - value) < Math.abs(best - value) ? next : best);
 }

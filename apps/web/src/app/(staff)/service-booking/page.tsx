@@ -1,13 +1,11 @@
 import React from 'react';
 import { headers } from 'next/headers';
 import { resolveLocale, staffShellText } from '../../../i18n/staff-shell';
+import { fetchCarModels, fetchMaintenanceTypes, fetchServiceCenters } from '../../../lib/staff-service-catalog-api';
 import {
-  fetchCarModels,
-  fetchMaintenanceTypes,
   fetchMyBookingRules,
   fetchServiceAppointments,
   fetchServiceBookingLanes,
-  fetchServiceCenters,
   type CarModel,
   type MaintenanceType,
   type ServiceAppointment,

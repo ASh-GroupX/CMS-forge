@@ -126,14 +126,14 @@ export type UpdateAppointmentInput = Partial<CreateAppointmentInput> & {
   status?: ServiceAppointmentStatus;
 };
 
-function getApiBaseUrl(): string {
+export function getApiBaseUrl(): string {
   if (typeof window === 'undefined') {
     return process.env.API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
   }
   return process.env.NEXT_PUBLIC_API_URL || '/api';
 }
 
-async function getAuthHeaders(customCookie?: string): Promise<HeadersInit> {
+export async function getAuthHeaders(customCookie?: string): Promise<HeadersInit> {
   const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
   let cookieHeader = customCookie || '';
   if (!cookieHeader && typeof window === 'undefined') {
@@ -184,30 +184,6 @@ export async function fetchSlotAvailability(branchId: string, date: string, book
   const res = await fetch(url, { headers: await getAuthHeaders(cookieHeader), cache: 'no-store' });
   if (!res.ok) return null;
   return res.json().catch(() => null);
-}
-
-export async function fetchCarModels(activeOnly = true, cookieHeader?: string): Promise<CarModel[]> {
-  const base = `${getApiBaseUrl()}/service-bookings`;
-  const headers = await getAuthHeaders(cookieHeader);
-  let res = await fetch(`${base}/car-models?all=${!activeOnly}`, { headers, cache: 'no-store' }).catch(() => null);
-  if (!res || !res.ok) {
-    res = await fetch(`${base}/master-data/car-models?all=${!activeOnly}`, { headers, cache: 'no-store' }).catch(() => null);
-  }
-  if (!res || !res.ok) return [];
-  const json = await res.json().catch(() => []);
-  return Array.isArray(json) ? json : (json.carModels ?? json.items ?? []);
-}
-
-export async function fetchMaintenanceTypes(activeOnly = true, cookieHeader?: string): Promise<MaintenanceType[]> {
-  const base = `${getApiBaseUrl()}/service-bookings`;
-  const headers = await getAuthHeaders(cookieHeader);
-  let res = await fetch(`${base}/maintenance-types?all=${!activeOnly}`, { headers, cache: 'no-store' }).catch(() => null);
-  if (!res || !res.ok) {
-    res = await fetch(`${base}/master-data/maintenance-types?all=${!activeOnly}`, { headers, cache: 'no-store' }).catch(() => null);
-  }
-  if (!res || !res.ok) return [];
-  const json = await res.json().catch(() => []);
-  return Array.isArray(json) ? json : (json.maintenanceTypes ?? json.items ?? []);
 }
 
 export async function fetchBranchRules(branchId: string, cookieHeader?: string): Promise<DayRule[]> {
@@ -264,16 +240,6 @@ export async function updateAppointmentApi(id: string, data: UpdateAppointmentIn
   return { ok: true, appointment: json };
 }
 
-export async function fetchServiceCenters(activeOnly = true, cookieHeader?: string): Promise<ServiceCenter[]> {
-  const url = `${getApiBaseUrl()}/service-bookings/centers?all=${!activeOnly}`;
-  const res = await fetch(url, { headers: await getAuthHeaders(cookieHeader), cache: 'no-store' });
-  if (!res.ok) {
-    console.error(`[fetchServiceCenters] failed with status ${res.status}: ${res.statusText}`);
-    return [];
-  }
-  const json = await res.json().catch(() => []);
-  return Array.isArray(json) ? json : (json.centers ?? []);
-}
 
 export async function saveServiceCenter(data: { id?: string; code?: string; nameEn: string; nameAr: string; address?: string | null; phone?: string | null; isActive?: boolean }): Promise<{ ok: boolean; message?: string }> {
   const res = await fetch(`${getApiBaseUrl()}/service-bookings/centers`, { method: 'POST', headers: await getAuthHeaders(), body: JSON.stringify(data) });

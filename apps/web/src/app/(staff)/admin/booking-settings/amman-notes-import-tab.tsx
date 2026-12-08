@@ -6,12 +6,13 @@ import { FormSelect } from '../../../../components/ui/form-select';
 import { Input } from '../../../../components/ui/input';
 import { Label } from '../../../../components/ui/label';
 import {
-  createAppointmentApi, fetchCarModels, fetchServiceAppointments, fetchServiceBookingLanes, updateAppointmentApi,
+  createAppointmentApi, fetchServiceAppointments, fetchServiceBookingLanes, updateAppointmentApi,
   type CarModel, type MaintenanceType, type ServiceAppointment,
 } from '../../../../lib/staff-service-bookings-api';
+import { fetchCarModels } from '../../../../lib/staff-service-catalog-api';
 import type { ServiceBookingLane } from '../../../../lib/staff-service-booking-lanes-api';
 import {
-  buildAmmanCustomerNotes, closestPeriodicMileage, findAmmanNotesToClean, parseAmmanNotesRows,
+  buildAmmanCustomerNotes, closestPeriodicMileage, findAmmanNotesToClean, parseAmmanNotesRows, PERIODIC_MAINTENANCE_TYPE_IDS,
   parseAmmanPeriodicRows, planAmmanNotesImport, suggestCatalogModel, type AmmanImportRow, type AmmanPeriodicRow,
 } from '../../../../lib/amman-notes-import';
 import type { Locale } from '../../../../i18n/staff-shell';
@@ -86,7 +87,7 @@ export function AmmanNotesImportTab({
       try {
         const mileage = periodic ? closestPeriodicMileage((row as AmmanPeriodicRow).sourceMileageKm) : null;
         const selectedType = mileage == null ? maintenanceTypes.find((type) => type.id === typeId)
-          : maintenanceTypes.find((type) => type.isActive && type.id === `maint_periodic_${mileage / 1000}k`)
+          : maintenanceTypes.find((type) => type.isActive && type.id === PERIODIC_MAINTENANCE_TYPE_IDS[mileage])
             ?? maintenanceTypes.find((type) => type.id === typeId);
         const result = await createAppointmentApi({
           branchId: centerId, bookingLaneId: lane.id, maintenanceTypeId: selectedType?.id ?? typeId,

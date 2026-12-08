@@ -1,6 +1,5 @@
 import type { Locale } from './staff-shell';
 import { bookingLaneText, bookingStatusText } from './staff-service-booking-lanes';
-
 export const serviceBookingText = {
   en: {
     title: 'Service Center Booking & Appointments',
@@ -108,6 +107,7 @@ export const serviceBookingText = {
     adminSettings: {
       title: 'Service Booking Settings',
       subtitle: 'Configure branch working hours, appointment limits, car models, and maintenance types.',
+      loadError: 'Booking settings could not be loaded from the server. Refresh the page to try again. Nothing was changed.',
       tabHours: 'Working Hours & Limits',
       tabLanes: 'Booking Lanes',
       tabCarModels: 'Car Models',
@@ -254,6 +254,7 @@ export const serviceBookingText = {
     adminSettings: {
       title: 'إعدادات حجز الصيانة',
       subtitle: 'تهيئة ساعات عمل الفروع، حدود المواعيد اليومية والساعية، وموديلات السيارات وأنواع الصيانة.',
+      loadError: 'تعذر تحميل إعدادات الحجز من الخادم. أعد تحميل الصفحة للمحاولة مرة أخرى. لم يتم تغيير أي شيء.',
       tabHours: 'ساعات العمل وحدود السعة',
       tabLanes: 'مسارات الحجز',
       tabCarModels: 'موديلات السيارات',
