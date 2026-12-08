@@ -16,6 +16,8 @@ Agent context manifest. Read this before editing the module.
   matrix for signed-scope reconciliation.
 - Dashboard reads, filtered report reads, KPI summaries, scoped exports, RBAC,
   branch scope, and export audit are implemented in this module.
+- Complete-record ZIP exports stream scoped report data, PDF summaries, JSON,
+  manifests, and original accessible attachment bytes.
 
 ## Owns tables
 
@@ -25,6 +27,9 @@ Agent context manifest. Read this before editing the module.
 - Read-only reporting boundary: `complaints`, `complaint_status_history`,
   `sla_events`, and `cases` may be read to derive complaint/case KPI aggregates.
   Reports must not write these tables.
+- Read-only reporting boundary: `users`, `internal_tickets`, and `ticket_ratings`
+  may be read to derive user and ticket reporting aggregates. Reports must not write these tables.
+- Read-only reporting boundary: `departments` and `branches` may be read to derive department and branch performance reporting aggregates. Reports must not write these tables.
 
 ## May depend on
 
@@ -35,6 +40,8 @@ Agent context manifest. Read this before editing the module.
 - `SlaService` through `SlaModule` for SLA warning and overdue reporting reads.
 - `SurveysService` through `SurveysModule` for survey reporting reads if kept in
   pilot scope.
+- `AttachmentsService` through `AttachmentsModule` for authenticated original
+  file bytes used by complete-record exports.
 - Other modules' public services only. Never import another module repository,
   `dto/`, or Prisma model type.
 

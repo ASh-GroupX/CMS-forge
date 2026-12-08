@@ -1,14 +1,16 @@
 import React from 'react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
+import { Badge } from '../../../../components/ui/badge';
+import { Button } from '../../../../components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '../../../../components/ui/card';
+import { Label } from '../../../../components/ui/label';
+import { Textarea } from '../../../../components/ui/textarea';
 import { taskStatusLabel } from '../../../../i18n/domain-labels';
 import { staffPromisesText } from '../../../../i18n/staff-promises';
 import { resolveLocale, staffShellText, type Locale } from '../../../../i18n/staff-shell';
 import { formatDisplayDate } from '../../../../lib/locale-format';
-import { getStaffPromisesLoadResult, type StaffPromiseTask, type StaffPromises } from '../../../../lib/staff-promises-api';
+import { redirect } from 'next/navigation';
+import { getStaffPromisesLoadResult, type StaffPromises, type StaffPromiseTask } from '../../../../lib/staff-promises-api';
+import { getStaffSessionPrincipal, resolveUserDashboardCapabilities } from '../../../../lib/staff-session-api';
 import { updatePromiseAction } from './actions';
 
 type SearchParams = { locale?: string | string[]; promise?: string | string[] };
@@ -32,32 +34,82 @@ export default async function PromisesPage({
 }) {
   const params = await searchParams;
   const locale = resolveLocale(readParam(params?.locale));
-  const data = await getStaffPromisesLoadResult({ ...(cookieHeader !== undefined ? { cookieHeader } : {}), ...(fetchImpl !== undefined ? { fetchImpl } : {}) });
+  const apiInput = {
+    ...(cookieHeader !== undefined ? { cookieHeader } : {}),
+    ...(fetchImpl !== undefined ? { fetchImpl } : {}),
+  };
+  const [data, principal] = await Promise.all([
+    getStaffPromisesLoadResult(apiInput),
+    getStaffSessionPrincipal(apiInput),
+  ]);
+  const { canSeeCrm } = resolveUserDashboardCapabilities(principal);
+  if (!canSeeCrm) {
+    redirect(`/tasks?locale=${locale}`);
+  }
   const result = readResult(params?.promise);
-  return <Promises data={data.status === 'ready' ? data.data : null} locale={locale} {...(result ? { result } : {})} state={data.status === 'ready' ? undefined : data.status} />;
+  return (
+    <Promises
+      data={data.status === 'ready' ? data.data : null}
+      locale={locale}
+      {...(result ? { result } : {})}
+      state={data.status === 'ready' ? undefined : data.status}
+    />
+  );
 }
 
-export function Promises({ data, locale, result, state }: { data: StaffPromises | null; locale: Locale; result?: 'denied' | 'error' | 'success'; state?: 'denied' | 'error' | undefined }) {
+export function Promises({
+  data,
+  locale,
+  result,
+  state,
+}: {
+  data: StaffPromises | null;
+  locale: Locale;
+  result?: 'denied' | 'error' | 'success';
+  state?: 'denied' | 'error' | undefined;
+}) {
   const shell = staffShellText[locale];
   const t = staffPromisesText[locale];
   return (
     <Card aria-label={t.title} className="rounded-md border-border bg-card text-card-foreground shadow-sm" dir={shell.dir}>
       <CardHeader className="border-b border-border p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><CardTitle className="text-lg tracking-normal">{t.title}</CardTitle><p className="mt-1 text-sm text-muted-foreground">{t.subtitle}</p></div>
+          <div>
+            <CardTitle className="text-lg tracking-normal">{t.title}</CardTitle>
+            <p className="mt-1 text-sm text-muted-foreground">{t.subtitle}</p>
+          </div>
           {data ? <Badge className="border-brand/30 bg-brand/10 text-brand" variant="outline">{formatNumber(locale, data.promises.length)} {t.total}</Badge> : null}
         </div>
       </CardHeader>
       <CardContent className="p-4">
-        {result ? <p className={result === 'success' ? 'mb-3 rounded-sm border border-status-success bg-status-success/10 px-3 py-2 text-sm text-status-success' : 'mb-3 rounded-sm border border-status-error bg-status-error/10 px-3 py-2 text-sm text-status-error'} role="status">{result === 'success' ? t.states.saved : result === 'denied' ? t.states.denied : t.states.saveFailed}</p> : null}
-        {data === null ? <p className="rounded-sm border border-status-error bg-status-error/10 px-3 py-2 text-sm text-status-error" role="alert">{state === 'denied' ? t.states.denied : t.states.error}</p> : (
+        {result ? (
+          <p
+            className={result === 'success' ? 'mb-3 rounded-sm border border-status-success bg-status-success/10 px-3 py-2 text-sm text-status-success' : 'mb-3 rounded-sm border border-status-error bg-status-error/10 px-3 py-2 text-sm text-status-error'}
+            role="status"
+          >
+            {result === 'success' ? t.states.saved : result === 'denied' ? t.states.denied : t.states.saveFailed}
+          </p>
+        ) : null}
+        {data === null ? (
+          <p className="rounded-sm border border-status-error bg-status-error/10 px-3 py-2 text-sm text-status-error" role="alert">
+            {state === 'denied' ? t.states.denied : t.states.error}
+          </p>
+        ) : (
           <div className="grid gap-3">
             <div className="grid gap-2 md:grid-cols-3">
               <Metric label={t.kpis.open} locale={locale} value={data.openPromiseCount} />
               <Metric label={t.kpis.overdue} locale={locale} value={data.overduePromiseCount} />
               <Metric label={t.kpis.kept} locale={locale} suffix="%" value={data.keptOnTimePercent} />
             </div>
-            {data.promises.length === 0 ? <p className="rounded-sm border border-border bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">{t.states.empty}</p> : <div className="grid gap-2">{data.promises.map((task) => <PromiseCard key={task.id} locale={locale} task={task} t={t} />)}</div>}
+            {data.promises.length === 0 ? (
+              <p className="rounded-sm border border-border bg-muted px-3 py-2 text-sm text-muted-foreground" role="status">
+                {t.states.empty}
+              </p>
+            ) : (
+              <div className="grid gap-2">
+                {data.promises.map((task) => <PromiseCard key={task.id} locale={locale} t={t} task={task} />)}
+              </div>
+            )}
           </div>
         )}
       </CardContent>
@@ -70,8 +122,13 @@ export function PromisesLoading({ locale }: { locale: Locale }) {
   const t = staffPromisesText[locale];
   return (
     <Card aria-label={t.title} className="rounded-md border-border bg-card text-card-foreground shadow-sm" dir={shell.dir}>
-      <CardHeader className="border-b border-border p-4"><CardTitle className="text-lg tracking-normal">{t.title}</CardTitle><p className="text-sm text-muted-foreground" role="status">{t.states.loading}</p></CardHeader>
-      <CardContent className="grid gap-3 p-4 md:grid-cols-3">{Array.from({ length: 3 }).map((_, index) => <div className="h-24 animate-pulse rounded-md border border-border bg-muted" key={index} />)}</CardContent>
+      <CardHeader className="border-b border-border p-4">
+        <CardTitle className="text-lg tracking-normal">{t.title}</CardTitle>
+        <p className="text-sm text-muted-foreground" role="status">{t.states.loading}</p>
+      </CardHeader>
+      <CardContent className="grid gap-3 p-4 md:grid-cols-3">
+        {Array.from({ length: 3 }).map((_, index) => <div className="h-24 animate-pulse rounded-md border border-border bg-muted" key={index} />)}
+      </CardContent>
     </Card>
   );
 }
@@ -90,9 +147,18 @@ function PromiseCard({ locale, task, t }: { locale: Locale; task: StaffPromiseTa
         <Field label={t.fields.owner} value={task.ownerName ?? '-'} />
         <Field label={t.fields.assignee} value={task.assigneeName ?? '-'} />
       </dl>
-      {task.nextAction ? <p className="mt-3 rounded-sm border border-border bg-muted px-3 py-2 text-sm"><span className="font-semibold">{t.fields.nextAction}: </span>{task.nextAction.what} <span className="text-muted-foreground">({task.nextAction.whoName ?? '-'} - {formatDate(task.nextAction.when, locale, task.displayTimeZone)})</span></p> : null}
-      {task.status !== 'DONE' ? <DoneForm locale={locale} taskId={task.id} t={t} /> : null}
-      {task.links.length ? <div className="mt-3 flex flex-wrap gap-1" aria-label={t.fields.links}>{task.links.map((link) => <Badge key={`${link.entityType}-${link.entityId}`} variant="outline">{linkTypeLabel(link.entityType, t)}</Badge>)}</div> : null}
+      {task.nextAction ? (
+        <p className="mt-3 rounded-sm border border-border bg-muted px-3 py-2 text-sm">
+          <span className="font-semibold">{t.fields.nextAction}: </span>{task.nextAction.what}{' '}
+          <span className="text-muted-foreground">({task.nextAction.whoName ?? '-'} - {formatDate(task.nextAction.when, locale, task.displayTimeZone)})</span>
+        </p>
+      ) : null}
+      {task.status !== 'DONE' ? <DoneForm locale={locale} t={t} taskId={task.id} /> : null}
+      {task.links.length ? (
+        <div className="mt-3 flex flex-wrap gap-1" aria-label={t.fields.links}>
+          {task.links.map((link) => <Badge key={`${link.entityType}-${link.entityId}`} variant="outline">{linkTypeLabel(link.entityType, t)}</Badge>)}
+        </div>
+      ) : null}
     </article>
   );
 }
@@ -115,7 +181,12 @@ function DoneForm({ locale, taskId, t }: { locale: Locale; taskId: string; t: Co
 }
 
 function Metric({ label, locale, suffix = '', value }: { label: string; locale: Locale; suffix?: string; value: number }) {
-  return <div className="rounded-sm border border-border bg-muted px-3 py-2"><dt className="text-xs font-semibold text-muted-foreground">{label}</dt><dd className="text-2xl font-semibold">{formatNumber(locale, value)}{suffix}</dd></div>;
+  return (
+    <div className="rounded-sm border border-border bg-muted px-3 py-2">
+      <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
+      <dd className="text-2xl font-semibold">{formatNumber(locale, value)}{suffix}</dd>
+    </div>
+  );
 }
 
 function Field({ label, value }: { label: string; value: string }) {
@@ -128,4 +199,7 @@ function linkTypeLabel(entityType: string, t: Copy): string {
   return entityType in t.recordTypes ? t.recordTypes[entityType as keyof typeof t.recordTypes] : entityType;
 }
 function readParam(value: string | string[] | undefined) { return Array.isArray(value) ? value[0] : value; }
-function readResult(value: string | string[] | undefined): 'denied' | 'error' | 'success' | undefined { const result = readParam(value); return result === 'success' || result === 'error' || result === 'denied' ? result : undefined; }
+function readResult(value: string | string[] | undefined): 'denied' | 'error' | 'success' | undefined {
+  const result = readParam(value);
+  return result === 'success' || result === 'error' || result === 'denied' ? result : undefined;
+}

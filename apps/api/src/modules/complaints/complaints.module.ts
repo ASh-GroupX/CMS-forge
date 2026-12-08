@@ -1,3 +1,10 @@
+import { PortalIntakeModule } from '../portal-intake/portal-intake.module.js';
+import { PortalIntakeService } from '../portal-intake/portal-intake.service.js';
+import { CustomersModule } from '../customers/customers.module.js';
+import { CustomersService } from '../customers/customers.service.js';
+import { ComplaintIntakeController } from './complaint-intake.controller.js';
+import { ComplaintIntakeService } from './complaint-intake.service.js';
+import { ComplaintIntakeRepository } from './complaint-intake.repository.js';
 import { Module, forwardRef } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuditService } from '../../core/audit.service.js';
@@ -29,10 +36,18 @@ import { ComplaintsBoardService } from './complaints.board.service.js';
 import { ComplaintsRepository } from './complaints.repository.js';
 import { ComplaintsService } from './complaints.service.js';
 
+import { ComplaintTemplatesController } from './complaint-templates.controller.js';
+import { ComplaintTemplatesService } from './complaint-templates.service.js';
+import { ComplaintSettingsController } from './complaint-settings.controller.js';
+import { ComplaintSettingsService } from './complaint-settings.service.js';
+
 @Module({
-  imports: [AuthModule, AssignmentsModule, NotificationsModule, CasesModule, SlaModule, TasksModule, CommunicationGroupsModule, forwardRef(() => SurveysModule)],
-  controllers: [ComplaintsController],
+  imports: [AuthModule, PortalIntakeModule, CustomersModule, AssignmentsModule, NotificationsModule, CasesModule, SlaModule, TasksModule, CommunicationGroupsModule, forwardRef(() => SurveysModule)],
+  controllers: [ComplaintIntakeController, ComplaintsController, ComplaintTemplatesController, ComplaintSettingsController],
   providers: [
+    { provide: ComplaintIntakeRepository, inject: [PrismaService], useFactory: (prisma: PrismaService) => new ComplaintIntakeRepository(prisma) },
+    { provide: ComplaintIntakeService, inject: [ComplaintIntakeRepository, AuditService, AssignmentsService, CustomersService, ComplaintFormOptionsService, SlaService, PortalIntakeService], useFactory: (repo: ComplaintIntakeRepository, audit: AuditService, assignments: AssignmentsService,
+        customers: CustomersService, catalog: ComplaintFormOptionsService, sla: SlaService, configuration: PortalIntakeService) => new ComplaintIntakeService(repo, audit, assignments, customers, catalog, sla, configuration) },
     PrismaService,
     {
       provide: AuditService,
@@ -41,8 +56,8 @@ import { ComplaintsService } from './complaints.service.js';
     },
     {
       provide: ComplaintFormOptionsService,
-      inject: [PrismaService],
-      useFactory: (prisma: PrismaService) => new ComplaintFormOptionsService(prisma),
+      inject: [PrismaService, PortalIntakeService],
+      useFactory: (prisma: PrismaService, configuration: PortalIntakeService) => new ComplaintFormOptionsService(prisma, configuration),
     },
     {
       provide: ComplaintsRepository,
@@ -61,7 +76,7 @@ import { ComplaintsService } from './complaints.service.js';
     },
     {
       provide: ComplaintsService,
-      inject: [ComplaintsRepository, AuditService, NotificationsService, CasesService, SlaService, SurveysService, TasksService, CommunicationGroupsService, AssignmentsService],
+      inject: [ComplaintsRepository, AuditService, NotificationsService, CasesService, SlaService, SurveysService, TasksService, CommunicationGroupsService, AssignmentsService, PortalIntakeService],
       useFactory: (
         repository: ComplaintsRepository,
         audit: AuditService,
@@ -72,7 +87,18 @@ import { ComplaintsService } from './complaints.service.js';
         tasks: TasksService,
         groups: CommunicationGroupsService,
         assignments: AssignmentsService,
-      ) => new ComplaintsService(repository, audit, notifications, cases, sla, surveys, tasks, groups, assignments),
+        configuration: PortalIntakeService,
+      ) => new ComplaintsService(repository, audit, notifications, cases, sla, surveys, tasks, groups, assignments, configuration),
+    },
+    {
+      provide: ComplaintTemplatesService,
+      inject: [ComplaintsRepository, AuditService],
+      useFactory: (repository: ComplaintsRepository, audit: AuditService) => new ComplaintTemplatesService(repository, audit),
+    },
+    {
+      provide: ComplaintSettingsService,
+      inject: [PrismaService],
+      useFactory: (prisma: PrismaService) => new ComplaintSettingsService(prisma),
     },
     {
       provide: ComplaintsBoardRepository,
@@ -99,6 +125,6 @@ import { ComplaintsService } from './complaints.service.js';
     },
     CsrfGuard,
   ],
-  exports: [ComplaintsService, ComplaintFormOptionsService],
+  exports: [ComplaintsService, ComplaintFormOptionsService, ComplaintTemplatesService, ComplaintSettingsService],
 })
 export class ComplaintsModule {}

@@ -24,6 +24,13 @@ export class AdminUsersController {
     return this.users.create(parseCreateUser(body), auditContext(request));
   }
 
+  @Post(':id/department')
+  @UseGuards(SessionAuthGuard, PermissionGuard, CsrfGuard)
+  @Permissions('USERS_MANAGE')
+  updateDepartment(@Param('id') id: string, @Body() body: unknown, @Req() request: AuthenticatedRequest) {
+    return this.users.updateDepartment(id, departmentId(body), auditContext(request));
+  }
+
   @Post(':id/deactivate')
   @UseGuards(SessionAuthGuard, PermissionGuard, CsrfGuard)
   @Permissions('USERS_MANAGE')
@@ -36,6 +43,34 @@ export class AdminUsersController {
   @Permissions('USERS_MANAGE')
   reactivate(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
     return this.users.setActive(id, true, auditContext(request));
+  }
+
+  @Post(':id/assignments')
+  @UseGuards(SessionAuthGuard, PermissionGuard, CsrfGuard)
+  @Permissions('USERS_MANAGE')
+  updateAssignments(@Param('id') id: string, @Body() body: unknown, @Req() request: AuthenticatedRequest) {
+    const input = body as Record<string, unknown>;
+    return this.users.updateAssignments(id, optionalText(input.branchId), optionalText(input.departmentId), optionalText(input.roleCode), auditContext(request));
+  }
+
+  @Post(':id/nav-rules')
+  @UseGuards(SessionAuthGuard, PermissionGuard, CsrfGuard)
+  @Permissions('USERS_MANAGE')
+  updateNavRules(@Param('id') id: string, @Body() body: unknown, @Req() request: AuthenticatedRequest) {
+    const input = (body ?? {}) as Record<string, unknown>;
+    const viewMode = optionalText(input.viewMode) ?? 'BOTH';
+    const allowedNavKeys = Array.isArray(input.allowedNavKeys)
+      ? input.allowedNavKeys.filter((k): k is string => typeof k === 'string')
+      : [];
+    return this.users.updateNavRules(id, viewMode, allowedNavKeys, auditContext(request));
+  }
+
+  @Post(':id/reset-password')
+  @UseGuards(SessionAuthGuard, PermissionGuard, CsrfGuard)
+  @Permissions('USERS_MANAGE')
+  resetPassword(@Param('id') id: string, @Body() body: unknown, @Req() request: AuthenticatedRequest) {
+    const input = (body ?? {}) as Record<string, unknown>;
+    return this.users.resetPassword(id, text(input.password, 'password'), auditContext(request));
   }
 }
 
@@ -55,10 +90,30 @@ export class StaffLookupController {
 function parseCreateUser(body: unknown): CreateAdminUserInput {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw badBody('body');
   const input = body as Record<string, unknown>;
+  const rawEmail = optionalText(input.email);
+  const rawPhone = optionalText(input.phone);
+  const viewMode = optionalText(input.viewMode);
+  const allowedNavKeys = Array.isArray(input.allowedNavKeys)
+    ? input.allowedNavKeys.filter((k): k is string => typeof k === 'string')
+    : undefined;
   return {
-    email: text(input.email, 'email'), nameEn: text(input.nameEn, 'nameEn'), nameAr: text(input.nameAr, 'nameAr'),
-    roleCode: role(input.roleCode), branchId: optionalText(input.branchId), initialPassword: text(input.initialPassword, 'initialPassword'),
+    email: rawEmail,
+    phone: rawPhone,
+    viewMode: viewMode ?? undefined,
+    allowedNavKeys,
+    username: optionalText(input.username),
+    nameEn: text(input.nameEn, 'nameEn'),
+    nameAr: text(input.nameAr, 'nameAr'),
+    roleCode: role(input.roleCode),
+    branchId: optionalText(input.branchId),
+    departmentId: optionalText(input.departmentId),
+    initialPassword: text(input.initialPassword, 'initialPassword'),
   };
+}
+
+function departmentId(body: unknown): string {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw badBody('departmentId');
+  return text((body as Record<string, unknown>).departmentId, 'departmentId');
 }
 
 function text(value: unknown, field: string): string {

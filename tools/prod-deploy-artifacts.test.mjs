@@ -1,11 +1,31 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { posix } from 'node:path';
 import test from 'node:test';
 
 const compose = readFileSync('docker-compose.prod.yml', 'utf8').replace(/\r\n/g, '\n');
 const caddy = readFileSync('Caddyfile', 'utf8').replace(/\r\n/g, '\n');
 const envExample = readFileSync('.env.production.example', 'utf8').replace(/\r\n/g, '\n');
 const workflow = readFileSync('.github/workflows/deploy.yml', 'utf8').replace(/\r\n/g, '\n');
+
+test('web Docker build includes shared phone client at its imported workspace path', () => {
+  const dockerfile = readFileSync('apps/web/Dockerfile', 'utf8').replace(/\r\n/g, '\n');
+  const buildStage = dockerfile.split('FROM node:20-alpine AS runtime')[0];
+  const buildCommand = buildStage.indexOf('RUN pnpm --filter @cms-auto/web build');
+  assert.ok(buildCommand > 0);
+  const action = readFileSync('apps/web/src/lib/staff-ticket-phone-actions.ts', 'utf8');
+  const imports = [...action.matchAll(/from ['"]([^'"]*packages\/contracts\/[^'"]+)['"]/g)].map(match => match[1]);
+  assert.ok(imports.length > 0, 'Expected phone lookup contract dependency');
+  const copies = [...buildStage.slice(0, buildCommand).matchAll(/^COPY (\S+) (\S+)$/gm)];
+  for (const imported of imports) {
+    const dependency = posix.normalize(posix.join('apps/web/src/lib', imported)) + '.ts';
+    assert.ok(existsSync(dependency), `Missing repository dependency: ${dependency}`);
+    assert.ok(copies.some(([, source, target]) => {
+      if (dependency !== source && !dependency.startsWith(`${source}/`)) return false;
+      return posix.join('/app', target, posix.relative(source, dependency)) === `/app/${dependency}`;
+    }), `Docker build lacks shared dependency at /app/${dependency}`);
+  }
+});
 
 test('production deploy artifacts define the required pilot stack', () => {
   for (const service of ['caddy', 'web', 'api', 'migrate', 'worker', 'postgres', 'redis']) {
@@ -17,6 +37,10 @@ test('production deploy artifacts define the required pilot stack', () => {
   assert.match(compose, /condition:\s*service_healthy/);
   assert.match(caddy, /\{\$SITE_DOMAIN\}/);
   assert.match(caddy, /handle_path \/api\/\*/);
+});
+
+test('production Prisma pools leave PostgreSQL connections for saves and backups', () => {
+  assert.equal((compose.match(/DATABASE_URL: postgresql:\/\/\$\{POSTGRES_USER\}:[^\n]+\?connection_limit=2/g) ?? []).length, 3);
 });
 
 test('production deploy artifacts gate startup on migrations and healthchecks', () => {
@@ -56,4 +80,19 @@ test('production deployment verifies that the public domain reaches its stack', 
   assert.match(workflow, /127\.0\.0\.1:8080/);
   assert.match(workflow, /test "\$PUBLIC_SHA" = "\$DEPLOYMENT_SHA"/);
   assert.match(workflow, /https:\/\/\$SITE_DOMAIN\/api\/health/);
+});
+
+test('production deployment verifies every active global department default', () => {
+  for (const code of ['SALES', 'SERVICE', 'PARTS', 'BODY_PAINT', 'FINANCE', 'CUSTOMER_CARE']) {
+    assert.match(workflow, new RegExp(`'${code}'`));
+  }
+  assert.match(workflow, /DEFAULT_DEPARTMENT_COUNT/);
+  assert.match(workflow, /branch_id IS NULL AND is_active = true/);
+  assert.match(workflow, /test "\$DEFAULT_DEPARTMENT_COUNT" = "6"/);
+  assert.match(workflow, /Default departments verified/);
+});
+
+test('production validation installs the workspace-pinned Playwright browser', () => {
+  assert.match(workflow, /pnpm exec playwright-core install chromium/);
+  assert.doesNotMatch(workflow, /npx playwright install/);
 });

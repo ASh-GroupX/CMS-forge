@@ -33,8 +33,7 @@ test('complaint creation validates required fields before transaction', async ()
   await assert.rejects(
     service.createInternal({
       customerName: ' ',
-      categoryId: 'cat_parent',
-      subcategoryId: 'cat_engine',
+      categoryId: 'cat_engine',
       description: 'Noise at cold start',
       incidentAt: '2026-06-18T09:00:00.000Z',
       branchId: 'branch_main',
@@ -48,6 +47,29 @@ test('complaint creation validates required fields before transaction', async ()
       error.fieldErrors.some((field) => field.field === 'customerName') &&
       error.fieldErrors.some((field) => field.field === 'customerPhone') &&
       error.fieldErrors.some((field) => field.field === 'vehicleVin'),
+  );
+});
+
+test('complaint creation rejects Arabic characters in vehicleVin', async () => {
+  const service = new ComplaintsService({} as ComplaintsRepository, { record: async () => undefined } as unknown as AuditService);
+
+  await assert.rejects(
+    service.createInternal({
+      customerName: 'Faisal Al-Otaibi',
+      customerPhone: '+966500000001',
+      categoryId: 'cat_engine',
+      description: 'Noise at cold start',
+      incidentAt: '2026-06-18T09:00:00.000Z',
+      branchId: 'branch_main',
+      subject: 'Engine noise',
+      severity: ComplaintSeverity.HIGH,
+      vehicleRelated: true,
+      vehicleVin: 'هيكل12345678',
+    }),
+    (error: unknown) =>
+      error instanceof AppException &&
+      error.code === 'VALIDATION_FAILED' &&
+      error.fieldErrors.some((field) => field.field === 'vehicleVin' && field.code === 'INVALID_VIN'),
   );
 });
 
@@ -90,8 +112,8 @@ test('complaint creation persists complaint, initial history, and audit in one t
   const result = await service.createInternal({
     customerName: ' Faisal Al-Otaibi ',
     customerPhone: '+966500000001',
-    categoryId: 'cat_parent',
-    subcategoryId: 'cat_engine',
+    customerNumber: 'CUST-000001',
+    categoryId: 'cat_engine',
     description: ' Engine makes a knocking noise. ',
     incidentAt: '2026-06-18T09:00:00.000Z',
     branchId: 'branch_main',
@@ -124,8 +146,16 @@ test('complaint creation persists complaint, initial history, and audit in one t
         categoryId: 'cat_engine',
         customerName: 'Faisal Al-Otaibi',
         customerPhone: '+966500000001',
-        customerNumber: null,
+        customerNumber: 'CUST-000001',
         customerDataSource: 'MANUAL',
+        channel: null,
+        customerType: null,
+        lastServiceDate: null,
+        odometer: null,
+        warrantyActive: null,
+        salesAdvisorName: null,
+        rootCauseCategory: null,
+        repeatCustomer: null,
         manualCustomerFlag: true,
         vehicleId: 'veh_1',
         vehicleVin: 'SEEDDEMO00001',
@@ -138,7 +168,14 @@ test('complaint creation persists complaint, initial history, and audit in one t
         vehicleRelated: true,
         vehicleDataUnavailableReason: null,
         departmentId: null,
+        ownerId: null,
+        backupOfficerId: null,
+        collaboratorId: null,
+        alternativeCarProvided: false,
         createdById: 'usr_1',
+        type: 'COMPLAINT',
+        templateId: null,
+        templateData: undefined,
         descriptionEn: 'Engine makes a knocking noise.',
         incidentAt: new Date('2026-06-18T09:00:00.000Z'),
       },
@@ -209,7 +246,20 @@ test('submitted complaint creation queues submit notification and SLA only after
   assert.deepEqual(queued, [{
     complaintId: 'cmp_1',
     templateCode: 'complaint.submitted.internal',
-    payload: { complaintId: 'cmp_1', fromStatus: ComplaintStatus.DRAFT, toStatus: ComplaintStatus.SUBMITTED, action: ComplaintTransitionAction.SUBMIT, actorId: null },
+    payload: {
+      complaintId: 'cmp_1',
+      fromStatus: ComplaintStatus.DRAFT,
+      toStatus: ComplaintStatus.SUBMITTED,
+      action: ComplaintTransitionAction.SUBMIT,
+      actorId: null,
+      complaintReference: 'CMS-2026-MAIN-000009',
+      referenceNumber: 'CMS-2026-MAIN-000009',
+      targetType: 'COMPLAINT',
+      targetId: 'cmp_1',
+      targetHref: '/complaints/cmp_1',
+      href: '/complaints/cmp_1',
+      title: 'تحديث الشكوى CMS-2026-MAIN-000009 / Complaint update: CMS-2026-MAIN-000009',
+    },
   }]);
   assert.equal((deadlines[0] as { enteredAt?: unknown }).enteredAt instanceof Date, true);
   assert.deepEqual({ ...(deadlines[0] as Record<string, unknown>), enteredAt: 'date' }, {
@@ -285,13 +335,13 @@ test('complaint creation links a customer complaint case in the same transaction
   await service.createInternal({
     customerName: 'Faisal Al-Otaibi',
     customerPhone: '+966500000001',
-    categoryId: 'cat_parent',
-    subcategoryId: 'cat_engine',
+    categoryId: 'cat_engine',
     description: 'Engine noise',
     incidentAt: '2026-06-18T09:00:00.000Z',
     branchId: 'branch_main',
     subject: 'Engine noise',
     severity: ComplaintSeverity.HIGH,
+    vehicleRelated: false,
     actorId: 'usr_1',
     correlationId: 'req_case',
   });
@@ -430,6 +480,7 @@ test('draft submit assigns one CMS reference inside the status transaction', asy
   const repository = new ComplaintsRepository({
     complaint: {
       findUnique: async () => ({ branchId: 'branch_main', referenceNumber: 'DRAFT-abc' }),
+      findFirst: async () => null,
       updateMany: async (input: unknown) => {
         calls.push({ updateMany: input });
         return { count: 1 };
@@ -476,7 +527,22 @@ test('complaint creation route delegates with guarded branch and server actor co
     ...validBody(),
     branchId: 'branch_main',
     actorId: 'usr_officer',
+    ownerId: null,
+    backupOfficerId: null,
+    collaboratorId: null,
+    alternativeCarProvided: false,
     saveAsDraft: false,
+    channel: null,
+    customerType: null,
+    lastServiceDate: null,
+    odometer: null,
+    warrantyActive: null,
+    salesAdvisorName: null,
+    rootCauseCategory: null,
+    repeatCustomer: null,
+    type: undefined,
+    templateId: null,
+    templateData: undefined,
     customerSource: null,
     vehicleSource: null,
     vehicleDataUnavailableReason: null,
@@ -525,7 +591,7 @@ test('complaint create/read routes use permission guards and keep CSRF/branch sc
   assertSafePermissionAudit(auditRecords);
 });
 
-test('complaint creation route audits branch-scope denials', async () => {
+test('complaint creation route audits branch-scope denials for branch-scoped roles and allows CR officer', async () => {
   const auditRecords: AuditRecordInput[] = [];
   const guard = new RbacGuard(
     new Reflector(),
@@ -533,8 +599,10 @@ test('complaint creation route audits branch-scope denials', async () => {
   );
 
   assert.equal(await guard.canActivate(context(request())), true);
+  assert.equal(await guard.canActivate(context(request(RoleCode.CR_OFFICER, 'branch_other', ['COMPLAINT_CREATE', 'COMPLAINT_CREATE_CROSS_BRANCH']))), true);
+  assert.equal(await guard.canActivate(context(request('SERVICE_LEAD', 'branch_other', ['COMPLAINT_CREATE', 'COMPLAINT_CREATE_CROSS_BRANCH']))), true);
   await assert.rejects(
-    guard.canActivate(context(request(RoleCode.CR_OFFICER, 'branch_other'))),
+    guard.canActivate(context(request(RoleCode.BRANCH_MANAGER, 'branch_other', ['COMPLAINT_CREATE', 'COMPLAINT_VIEW_BRANCH']))),
     (error: unknown) => error instanceof AppException && error.code === 'BRANCH_SCOPE_FORBIDDEN',
   );
 
@@ -590,6 +658,7 @@ test('complaint transition route uses server role instead of client-owned author
       fromStatus: ComplaintStatus.SUBMITTED,
       action: ComplaintTransitionAction.ACCEPT_INTAKE,
       actorRole: RoleCode.CR_MANAGER,
+      actorPermissions: ['COMPLAINT_CREATE', 'COMPLAINT_VIEW_BRANCH'],
       actorId: 'usr_officer',
       requestSource: ComplaintTransitionRequestSource.STAFF_API,
       reason: null,
@@ -619,9 +688,16 @@ test('complaint queue service returns explicit branch-scoped response objects', 
     displayTimeZone: 'Asia/Riyadh',
     ownerId: null,
     ownerName: null,
+    ownerNameAr: null,
+    ownerPhone: null,
+    backupOfficerId: null,
+    backupOfficerName: null,
+    backupOfficerNameAr: null,
     assignedDepartmentId: null,
     assignedDepartmentName: null,
     assignedDepartmentNameAr: null,
+    categoryId: null,
+    categoryName: null,
     slaState: 'ON_TRACK',
     slaDueAt: null,
     slaStage: 'RESOLUTION',
@@ -667,6 +743,7 @@ test('complaint search service maps required filters into safe branch-scoped row
     categoryId: 'cat_engine',
     ownerId: 'usr_owner',
     ownerName: 'Owner User',
+    ownerNameAr: 'Owner User',
     nextAction: 'Next response from Owner User',
     customerName: 'Faisal Al-Otaibi',
     customerPhone: '+966500000001',
@@ -731,7 +808,10 @@ test('complaint queue route derives branch scope from query or server principal'
 
   assert.deepEqual(await controller.list(undefined, request(RoleCode.CR_OFFICER)), { items: [] });
   assert.deepEqual(await controller.list('branch_any', request(RoleCode.ADMIN)), { items: [] });
-  assert.deepEqual(calls, [{ branchId: 'branch_main', role: RoleCode.CR_OFFICER }, { branchId: 'branch_any', role: RoleCode.ADMIN }]);
+  assert.deepEqual(calls, [
+    { branchId: 'branch_main', role: RoleCode.CR_OFFICER, userId: 'usr_officer', userDepartmentId: null, permissions: ['COMPLAINT_CREATE', 'COMPLAINT_VIEW_BRANCH'] },
+    { branchId: 'branch_any', role: RoleCode.ADMIN, userId: 'usr_officer', userDepartmentId: null, permissions: ['COMPLAINT_CREATE', 'COMPLAINT_VIEW_BRANCH'] },
+  ]);
 });
 
 test('complaint detail service returns explicit timeline and hides missing scoped complaints', async () => {
@@ -812,8 +892,8 @@ test('complaint detail route delegates with server-derived branch scope', async 
   const response = await controller.get('cmp_1', undefined, request(RoleCode.CR_OFFICER));
   assert.equal(response.complaint.id, 'cmp_1');
   assert.deepEqual(response.complaint.allowedActions, [ComplaintTransitionAction.ACCEPT_INTAKE]);
-  assert.deepEqual(calls[0], { id: 'cmp_1', filter: { branchId: 'branch_main', role: RoleCode.CR_OFFICER } });
-  assert.deepEqual(calls[1], { allowedActionsFor: { status: ComplaintStatus.SUBMITTED, actor: { roleCode: RoleCode.CR_OFFICER, userId: 'usr_officer' } } });
+  assert.deepEqual(calls[0], { id: 'cmp_1', filter: { branchId: 'branch_main', role: RoleCode.CR_OFFICER, userId: 'usr_officer', userDepartmentId: null, permissions: ['COMPLAINT_CREATE', 'COMPLAINT_VIEW_BRANCH'] } });
+  assert.deepEqual(calls[1], { allowedActionsFor: { status: ComplaintStatus.SUBMITTED, actor: { roleCode: RoleCode.CR_OFFICER, userId: 'usr_officer', permissions: ['COMPLAINT_CREATE', 'COMPLAINT_VIEW_BRANCH'] } } });
 });
 
 test('complaint comments validate body and audit creation in one transaction', async () => {
@@ -1051,8 +1131,7 @@ function validBody() {
     customerName: 'Faisal Al-Otaibi',
     customerPhone: '+966500000001',
     customerNumber: null,
-    categoryId: 'cat_parent',
-    subcategoryId: 'cat_engine',
+    categoryId: 'cat_engine',
     description: 'Engine makes a knocking noise.',
     incidentAt: '2026-06-18T09:00:00.000Z',
     subject: 'Engine noise',
@@ -1121,6 +1200,7 @@ function searchRecord(id: string, branchId: string): ComplaintSearchRecord {
     ownerId: 'usr_owner',
     owner: { nameEn: 'Owner User', email: 'owner@cms-auto.test' },
     categoryId: 'cat_engine',
+    category: { id: 'cat_engine', nameEn: 'Engine', nameAr: 'المحرك' },
     customerName: 'Faisal Al-Otaibi',
     customerPhone: '+966500000001',
     customerIdentifier: 'CUST-001',
@@ -1141,9 +1221,16 @@ function validQueueItem() {
     displayTimeZone: 'Asia/Riyadh',
     ownerId: null,
     ownerName: null,
+    ownerNameAr: null,
+    ownerPhone: null,
+    backupOfficerId: null,
+    backupOfficerName: null,
+    backupOfficerNameAr: null,
     assignedDepartmentId: null,
     assignedDepartmentName: null,
     assignedDepartmentNameAr: null,
+    categoryId: 'cat_engine',
+    categoryName: 'Engine',
     slaState: 'ON_TRACK',
     slaDueAt: null,
     slaStage: 'RESOLUTION',
@@ -1155,7 +1242,7 @@ function validQueueItem() {
 }
 
 function request(
-  roleCode = RoleCode.CR_OFFICER,
+  roleCode: string = RoleCode.CR_OFFICER,
   branchId = 'branch_main',
   permissions = ['COMPLAINT_CREATE', 'COMPLAINT_VIEW_BRANCH'],
   url = `/complaints?branchId=${branchId}`,
@@ -1169,7 +1256,7 @@ function request(
   };
 }
 
-function principal(roleCode: RoleCode, permissions: string[]): StaffPrincipal {
+function principal(roleCode: string, permissions: string[]): StaffPrincipal {
   return {
     sessionId: 'ses_create',
     userId: 'usr_officer',

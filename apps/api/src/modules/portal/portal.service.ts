@@ -1,5 +1,8 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
-import { CommentVisibility, ComplaintSeverity, ComplaintStatus, ComplaintTransitionRequestSource, NotificationChannel } from '@prisma/client';
+import { PortalIntakeService } from '../portal-intake/portal-intake.service.js';
+import { defaultPortalFields } from '@cms-auto/contracts';
+import { resolvePortalSubmission } from './portal-submission.js';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { CommentVisibility, ComplaintSeverity, ComplaintStatus, ComplaintTransitionRequestSource, ComplaintTransitionAction, NotificationChannel, RoleCode } from '@prisma/client';
 import { AuditService } from '../../core/audit.service.js';
 import { AppException } from '../../core/http-kernel.js';
 import { AttachmentsService } from '../attachments/attachments.service.js';
@@ -14,11 +17,12 @@ import { createSessionToken, generateOtp, hashOtp, hashSessionToken, verifyOtpHa
 
 export type PortalComplaintAttachmentInput = { fileName: string; contentType: string; sizeBytes: number; contentBase64: string };
 export type PortalAttachmentDto = { id: string; complaintId: string; fileName: string; contentType: string; sizeBytes: number; scanStatus: string; customerVisible: boolean };
-type SubmitPortalComplaintBase = Omit<CreateInternalComplaintInput, 'actorId' | 'branchId' | 'categoryId' | 'customerNumber' | 'requestSource' | 'severity' | 'subcategoryId'>;
+type SubmitPortalComplaintBase = Omit<CreateInternalComplaintInput, 'actorId' | 'branchId' | 'categoryId' | 'customerNumber' | 'requestSource' | 'severity'>;
 export type SubmitPortalComplaintInput = SubmitPortalComplaintBase & {
+  customFields?: Record<string, unknown>;
   branchId?: string | null;
   categoryId?: string | null;
-  subcategoryId?: string | null;
+
   severity?: ComplaintSeverity | null;
   manualTriage?: boolean;
   attachments?: PortalComplaintAttachmentInput[];
@@ -42,11 +46,20 @@ const MAX_OTP_ATTEMPTS = 5;
 
 @Injectable()
 export class PortalService {
-  constructor(private readonly complaintsService: ComplaintsService, private readonly portalRepository: PortalRepository, private readonly notificationsService: NotificationsService, private readonly auditService: AuditService, private readonly attachmentsService?: AttachmentsService) {}
+  private readonly logger = new Logger(PortalService.name);
+  constructor(private readonly complaintsService: ComplaintsService, private readonly portalRepository: PortalRepository, private readonly notificationsService: NotificationsService, private readonly auditService: AuditService, private readonly attachmentsService?: AttachmentsService, private readonly configuration?: PortalIntakeService) {}
+
+  async publicOptions() {
+    const defaults = await this.configuration?.publicDefaults();
+    const timeZone = defaults?.branch.timezone ?? 'Asia/Amman';
+    const form = this.configuration?.form ? await this.configuration.form() : { version: null, fields: defaultPortalFields };
+    const carModels = this.configuration?.catalog ? await this.configuration.catalog() : [];
+    return { branches: [], categories: [], departments: [], severities: [], phoneCountryCode: defaults?.phoneCountryCode ?? '+962', incidentDate: new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()), fields: form.fields, formVersion: form.version, carModels, fieldRules: { required: form.fields.filter((field) => field.enabled && field.required).map((field) => field.key), optional: form.fields.filter((field) => field.enabled && !field.required).map((field) => field.key) }, acknowledgementStatus: 'DISABLED' as const };
+  }
 
   async submitComplaint(input: SubmitPortalComplaintInput): Promise<PortalComplaintSubmissionResult> {
     const { attachments = [], ...submittedInput } = input;
-    const complaintInput = await this.resolveComplaintInput(submittedInput);
+    const complaintInput = await resolvePortalSubmission({ ...submittedInput, attachments }, this.configuration);
     const attachmentInputs = attachments.map((attachment) => this.portalAttachmentInput('__pending__', attachment, complaintInput));
     const service = attachments.length ? requiredAttachmentsService(this.attachmentsService) : null;
     for (const attachment of attachmentInputs) service?.validateUploadMetadata(attachment);
@@ -54,10 +67,15 @@ export class PortalService {
     const complaint = await this.complaintsService.createInternal({
       ...complaintInput,
       actorId: null,
-      customerNumber: null,
       saveAsDraft: false,
       requestSource: ComplaintTransitionRequestSource.CUSTOMER_PORTAL,
     });
+    if (this.configuration?.recipients) {
+      try {
+      const recipients = await this.configuration.recipients();
+      await Promise.all(recipients.map(({ userId }) => this.notificationsService.queueInternal({ complaintId: complaint.id, recipientUserId: userId, templateCode: 'complaint.submitted.internal', locale: 'ar', idempotencyKey: `portal-intake:${complaint.id}:${userId}`, payload: { href: `/redirect-complaints/${complaint.id}`, title: complaint.referenceNumber, referenceNumber: complaint.referenceNumber } })));
+      } catch { this.logger.warn('Portal intake team notification enqueue failed after commit'); }
+    }
     const uploaded: AttachmentUploadResult[] = [];
     let failedCount = 0;
     for (const attachment of attachmentInputs) {
@@ -71,22 +89,6 @@ export class PortalService {
       ...complaint,
       ...(uploaded.length ? { attachments: uploaded.map(portalAttachmentDto) } : {}),
       ...(failedCount ? { attachmentWarning: { code: 'PORTAL_ATTACHMENT_UPLOAD_FAILED' as const, message: 'Complaint submitted, but one or more attachments could not be uploaded.', failedCount, uploadedCount: uploaded.length } } : {}),
-    };
-  }
-
-  private async resolveComplaintInput(input: Omit<SubmitPortalComplaintInput, 'attachments'>): Promise<CreateInternalComplaintInput> {
-    if (input.manualTriage !== true) return input as CreateInternalComplaintInput;
-    const defaults = await this.portalRepository.findManualTriageDefaults();
-    if (!defaults) throw new AppException('PORTAL_OPTIONS_REQUIRED', 'Complaint form options are required before portal submission.', HttpStatus.BAD_REQUEST, [
-      { field: 'manualTriage', code: 'UNAVAILABLE', message: 'Manual triage defaults are not configured.' },
-    ]);
-    return {
-      ...input,
-      branchId: optionalText(input.branchId) ?? defaults.branchId,
-      categoryId: optionalText(input.categoryId) ?? defaults.categoryId,
-      subcategoryId: optionalText(input.subcategoryId) ?? defaults.subcategoryId,
-      severity: input.severity ?? ComplaintSeverity.MEDIUM,
-      manualTriage: true,
     };
   }
 
@@ -179,7 +181,26 @@ export class PortalService {
       if (error instanceof AppException && error.code === 'COMPLAINT_NOT_FOUND') throw verificationFailed();
       throw error;
     });
-    if (complaint.status === ComplaintStatus.CLOSED || complaint.status === ComplaintStatus.REJECTED) throw verificationFailed();
+
+    if (complaint.status === ComplaintStatus.CLOSED || complaint.status === ComplaintStatus.REJECTED) {
+      throw verificationFailed();
+    }
+
+    if (complaint.status === ComplaintStatus.RESOLVED) {
+      await this.complaintsService.applyTransition({
+        complaintId: session.complaintId,
+        fromStatus: ComplaintStatus.RESOLVED,
+        action: ComplaintTransitionAction.CUSTOMER_REJECT_RESOLUTION,
+        requestSource: ComplaintTransitionRequestSource.CUSTOMER_PORTAL,
+        actorId: null,
+        actorRole: RoleCode.CUSTOMER_PORTAL,
+        reason: 'Customer rejected resolution via follow-up',
+        correlationId: input.correlationId ?? null,
+        ipAddress: input.ipAddress ?? null,
+        userAgent: input.userAgent ?? null,
+      });
+    }
+
     await this.complaintsService.createComment({
       complaintId: session.complaintId,
       body: requiredText(input.body),

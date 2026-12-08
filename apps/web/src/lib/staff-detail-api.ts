@@ -13,6 +13,8 @@ export type StaffComplaintDetailView = {
   categoryId: string;
   categoryName: string;
   categoryNameAr: string;
+  assignedDepartmentName: string | null;
+  assignedDepartmentNameAr: string | null;
   case: {
     id: string;
     type: string;
@@ -40,11 +42,43 @@ export type StaffComplaintDetailView = {
   manualCustomer: boolean;
   vehicleRelated: boolean;
   vehicle: ComplaintDetail['vehicle'];
+  submittedVehicle?: ComplaintDetail['submittedVehicle'];
+  portalAnswers?: ComplaintDetail['portalAnswers'];
   vehicleSource: ComplaintDetail['vehicleSource'];
   manualVehicle: boolean;
   vehicleDataUnavailableReason: string | null;
   allowedActions: ComplaintDetail['allowedActions'];
   timeline: DetailTimelineItem[];
+  canDelete: boolean;
+  createdBy: ComplaintDetail['createdBy'];
+  approvedBy: ComplaintDetail['approvedBy'];
+  assignedBy: ComplaintDetail['assignedBy'];
+  type?: string | undefined;
+  templateId?: string | null | undefined;
+  templateData?: any | undefined;
+  channel?: string | null;
+  customerType?: string | null;
+  lastServiceDate?: string | null;
+  odometer?: number | null;
+  warrantyActive?: boolean | null;
+  salesAdvisorName?: string | null;
+  rootCauseCategory?: string | null;
+  repeatCustomer?: boolean | null;
+  description: string;
+  descriptionAr?: string | null;
+  alternativeCarProvided?: boolean;
+  backupOfficerId?: string | null;
+  backupOfficerName?: string | null;
+  backupOfficerPhone?: string | null;
+  collaboratorId?: string | null;
+  collaboratorName?: string | null;
+  collaboratorPhone?: string | null;
+  ownerPhone?: string | null;
+  isJustified?: boolean | null;
+  satisfactionStatus?: string | null;
+  investigationNotes?: string | null;
+  investigationAuthor?: { name: string; nameAr: string } | null;
+  investigatedAt?: string | null;
 };
 
 export type StaffComplaintDetailLoadResult =
@@ -111,6 +145,8 @@ function viewFromDetail(detail: ComplaintDetail, caseTimeline: DetailTimelineIte
     categoryId: detail.categoryId,
     categoryName: detail.categoryName,
     categoryNameAr: detail.categoryNameAr,
+    assignedDepartmentName: detail.assignedDepartmentName ?? null,
+    assignedDepartmentNameAr: detail.assignedDepartmentNameAr ?? null,
     case: detail.caseSummary ? {
       id: detail.caseSummary.id,
       type: detail.caseSummary.type,
@@ -138,37 +174,60 @@ function viewFromDetail(detail: ComplaintDetail, caseTimeline: DetailTimelineIte
     manualCustomer: detail.manualCustomer,
     vehicleRelated: detail.vehicleRelated,
     vehicle: detail.vehicle,
+    submittedVehicle: detail.submittedVehicle,
+    portalAnswers: detail.portalAnswers ?? [],
     vehicleSource: detail.vehicleSource,
     manualVehicle: detail.manualVehicle,
     vehicleDataUnavailableReason: detail.vehicleDataUnavailableReason,
     allowedActions: detail.allowedActions,
     timeline: detail.statusHistory.map((item) => ({ at: item.createdAt, label: item.toStatus })),
+    canDelete: detail.canDelete ?? false,
+    createdBy: detail.createdBy,
+    approvedBy: detail.approvedBy,
+    assignedBy: detail.assignedBy,
+    type: detail.type,
+    templateId: detail.templateId,
+    templateData: detail.templateData,
+    channel: detail.channel,
+    customerType: detail.customerType,
+    lastServiceDate: detail.lastServiceDate,
+    odometer: detail.odometer,
+    warrantyActive: detail.warrantyActive,
+    salesAdvisorName: detail.salesAdvisorName,
+    rootCauseCategory: detail.rootCauseCategory,
+    repeatCustomer: detail.repeatCustomer,
+    description: detail.description,
+    descriptionAr: detail.descriptionAr ?? null,
+    alternativeCarProvided: detail.alternativeCarProvided ?? false,
+    backupOfficerId: detail.backupOfficerId ?? null,
+    backupOfficerName: detail.backupOfficerName ?? null,
+    backupOfficerPhone: detail.backupOfficerPhone ?? null,
+    collaboratorId: detail.collaboratorId ?? null,
+    collaboratorName: detail.collaboratorName ?? null,
+    collaboratorPhone: detail.collaboratorPhone ?? null,
+    ownerPhone: detail.ownerPhone ?? null,
+    isJustified: detail.isJustified ?? null,
+    satisfactionStatus: detail.satisfactionStatus ?? null,
+    investigationNotes: detail.investigationNotes ?? null,
+    investigationAuthor: detail.investigationAuthor ?? null,
+    investigatedAt: detail.investigatedAt ?? null,
   };
 }
 
 function detailFrom(body: DetailResponse): ComplaintDetail | null {
-  const complaint = body.complaint;
-  const customer = customerDetail(complaint?.customer);
+  const complaint = body?.complaint;
   if (
-    typeof complaint?.id !== 'string' ||
+    !complaint ||
+    typeof complaint.id !== 'string' ||
     typeof complaint.referenceNumber !== 'string' ||
     typeof complaint.status !== 'string' ||
     typeof complaint.severity !== 'string' ||
     typeof complaint.subject !== 'string' ||
-    typeof complaint.branchId !== 'string' ||
-    typeof complaint.displayTimeZone !== 'string' ||
-    typeof complaint.createdAt !== 'string' ||
-    typeof complaint.updatedAt !== 'string' ||
-    typeof complaint.description !== 'string' ||
-    typeof complaint.categoryId !== 'string' ||
-    typeof complaint.categoryName !== 'string' ||
-    typeof complaint.categoryNameAr !== 'string' ||
-    !customer ||
-    !Array.isArray(complaint.statusHistory)
+    typeof complaint.branchId !== 'string'
   ) {
     return null;
   }
-
+  const customer = customerDetail(complaint.customer);
   const vehicle = vehicleDetail(complaint.vehicle);
 
   return {
@@ -178,7 +237,8 @@ function detailFrom(body: DetailResponse): ComplaintDetail | null {
     severity: complaint.severity,
     subject: complaint.subject,
     branchId: complaint.branchId,
-    displayTimeZone: complaint.displayTimeZone,
+    branchName: typeof complaint.branchName === 'string' ? complaint.branchName : '',
+    displayTimeZone: typeof complaint.displayTimeZone === 'string' ? complaint.displayTimeZone : 'Asia/Amman',
     ownerId: typeof complaint.ownerId === 'string' ? complaint.ownerId : null,
     ownerName: typeof complaint.ownerName === 'string' ? complaint.ownerName : null,
     slaState: complaint.slaState === 'WARNING' || complaint.slaState === 'BREACHED' || complaint.slaState === 'CLOSED' ? complaint.slaState : 'ON_TRACK',
@@ -186,40 +246,105 @@ function detailFrom(body: DetailResponse): ComplaintDetail | null {
     slaStage: typeof complaint.slaStage === 'string' ? complaint.slaStage : null,
     slaPercentElapsed: typeof complaint.slaPercentElapsed === 'number' ? complaint.slaPercentElapsed : null,
     nextAction: typeof complaint.nextAction === 'string' ? complaint.nextAction : null,
-    createdAt: complaint.createdAt,
-    updatedAt: complaint.updatedAt,
-    description: complaint.description,
-    categoryId: complaint.categoryId,
-    categoryName: complaint.categoryName,
-    categoryNameAr: complaint.categoryNameAr,
+    createdAt: typeof complaint.createdAt === 'string' ? complaint.createdAt : new Date().toISOString(),
+    updatedAt: typeof complaint.updatedAt === 'string' ? complaint.updatedAt : new Date().toISOString(),
+    description: (typeof complaint.description === 'string' && complaint.description.trim())
+      ? complaint.description
+      : (typeof (complaint as any).descriptionAr === 'string' && (complaint as any).descriptionAr.trim())
+        ? (complaint as any).descriptionAr
+        : typeof complaint.description === 'string' ? complaint.description : '',
+    descriptionAr: typeof (complaint as any).descriptionAr === 'string' ? (complaint as any).descriptionAr : null,
+    categoryId: typeof complaint.categoryId === 'string' ? complaint.categoryId : '',
+    categoryName: typeof complaint.categoryName === 'string' ? complaint.categoryName : '',
+    categoryNameAr: typeof complaint.categoryNameAr === 'string' ? complaint.categoryNameAr : (typeof complaint.categoryName === 'string' ? complaint.categoryName : ''),
     incidentAt: typeof complaint.incidentAt === 'string' ? complaint.incidentAt : null,
     customer,
     vehicle,
+    submittedVehicle: submittedVehicleDetail(complaint.submittedVehicle),
+    portalAnswers: portalAnswersDetail(complaint.portalAnswers),
     customerSource: dataSource(complaint.customerSource) ?? 'LOCAL',
     manualCustomer: complaint.manualCustomer === true,
     vehicleRelated: complaint.vehicleRelated === true,
     vehicleSource: dataSource(complaint.vehicleSource),
     manualVehicle: complaint.manualVehicle === true,
     vehicleDataUnavailableReason: typeof complaint.vehicleDataUnavailableReason === 'string' ? complaint.vehicleDataUnavailableReason : null,
-    statusHistory: complaint.statusHistory.filter(statusHistoryItem),
+    statusHistory: Array.isArray(complaint.statusHistory) ? complaint.statusHistory.filter(statusHistoryItem) : [],
     caseSummary: caseSummary(complaint.caseSummary),
     allowedActions: Array.isArray(complaint.allowedActions) ? complaint.allowedActions.filter(transitionAction) : [],
+    canDelete: complaint.canDelete === true,
+    createdBy: complaint.createdBy || null,
+    approvedBy: complaint.approvedBy || null,
+    assignedBy: complaint.assignedBy || null,
+    type: typeof complaint.type === 'string' ? complaint.type : undefined,
+    templateId: typeof complaint.templateId === 'string' ? complaint.templateId : null,
+    templateData: complaint.templateData,
+    channel: typeof complaint.channel === 'string' ? complaint.channel : null,
+    customerType: typeof complaint.customerType === 'string' ? complaint.customerType : null,
+    lastServiceDate: typeof complaint.lastServiceDate === 'string' ? complaint.lastServiceDate : null,
+    odometer: typeof complaint.odometer === 'number' ? complaint.odometer : null,
+    warrantyActive: typeof complaint.warrantyActive === 'boolean' ? complaint.warrantyActive : null,
+    salesAdvisorName: typeof complaint.salesAdvisorName === 'string' ? complaint.salesAdvisorName : null,
+    rootCauseCategory: typeof complaint.rootCauseCategory === 'string' ? complaint.rootCauseCategory : null,
+    repeatCustomer: typeof complaint.repeatCustomer === 'boolean' ? complaint.repeatCustomer : null,
+    alternativeCarProvided: complaint.alternativeCarProvided === true,
+    backupOfficerId: typeof complaint.backupOfficerId === 'string' ? complaint.backupOfficerId : null,
+    backupOfficerName: typeof complaint.backupOfficerName === 'string' ? complaint.backupOfficerName : null,
+    backupOfficerPhone: typeof complaint.backupOfficerPhone === 'string' ? complaint.backupOfficerPhone : null,
+    collaboratorId: typeof complaint.collaboratorId === 'string' ? complaint.collaboratorId : null,
+    collaboratorName: typeof complaint.collaboratorName === 'string' ? complaint.collaboratorName : null,
+    collaboratorPhone: typeof complaint.collaboratorPhone === 'string' ? complaint.collaboratorPhone : null,
+    ownerPhone: typeof complaint.ownerPhone === 'string' ? complaint.ownerPhone : null,
+    isJustified: typeof complaint.isJustified === 'boolean' ? complaint.isJustified : null,
+    satisfactionStatus: typeof complaint.satisfactionStatus === 'string' ? complaint.satisfactionStatus : null,
+    investigationNotes: typeof complaint.investigationNotes === 'string' ? complaint.investigationNotes : null,
+    investigationAuthor: typeof complaint.investigationAuthor?.name === 'string' && typeof complaint.investigationAuthor.nameAr === 'string' ? complaint.investigationAuthor : null,
+    investigatedAt: typeof complaint.investigatedAt === 'string' ? complaint.investigatedAt : null,
   };
 }
 
-function customerDetail(value: unknown): ComplaintDetail['customer'] | null {
-  const item = value as Partial<ComplaintDetail['customer']>;
-  const source = dataSource(item?.source);
-  if (typeof item?.id !== 'string' || typeof item.name !== 'string' || !source) return null;
-  return { id: item.id, name: item.name, phone: typeof item.phone === 'string' ? item.phone : null, identifier: typeof item.identifier === 'string' ? item.identifier : null, source };
+function customerDetail(value: unknown): ComplaintDetail['customer'] {
+  const item = (value && typeof value === 'object' ? value : {}) as Partial<ComplaintDetail['customer']>;
+  const source = dataSource(item?.source) ?? 'LOCAL';
+  const name = typeof item?.name === 'string' && item.name.trim() ? item.name : 'Customer';
+  const id = typeof item?.id === 'string' ? item.id : '';
+  return {
+    id,
+    name,
+    phone: typeof item?.phone === 'string' ? item.phone : null,
+    identifier: typeof item?.identifier === 'string' ? item.identifier : null,
+    source,
+  };
 }
 
 function vehicleDetail(value: unknown): ComplaintDetail['vehicle'] {
   if (value === null || value === undefined) return null;
   const item = value as Partial<NonNullable<ComplaintDetail['vehicle']>>;
-  const source = dataSource(item?.source);
-  if (typeof item?.id !== 'string' || typeof item.vin !== 'string' || typeof item.plate !== 'string' || typeof item.make !== 'string' || typeof item.model !== 'string' || typeof item.year !== 'number' || !source) return null;
-  return { id: item.id, vin: item.vin, plate: item.plate, make: item.make, model: item.model, year: item.year, source };
+  const source = dataSource(item?.source) ?? 'LOCAL';
+  if (typeof item?.id !== 'string') return null;
+  return {
+    id: item.id,
+    vin: typeof item.vin === 'string' ? item.vin : '',
+    plate: typeof item.plate === 'string' ? item.plate : '',
+    make: typeof item.make === 'string' ? item.make : '',
+    model: typeof item.model === 'string' ? item.model : '',
+    year: typeof item.year === 'number' ? item.year : new Date().getFullYear(),
+    source,
+  };
+}
+
+function submittedVehicleDetail(value: unknown): NonNullable<ComplaintDetail['submittedVehicle']> | null {
+  if (!value || typeof value !== 'object') return null;
+  const item = value as Record<string, unknown>;
+  return typeof item.make === 'string' && typeof item.model === 'string'
+    ? { make: item.make, model: item.model, vin: typeof item.vin === 'string' ? item.vin : null }
+    : null;
+}
+
+function portalAnswersDetail(value: unknown): NonNullable<ComplaintDetail['portalAnswers']> {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item) => item && typeof item === 'object'
+    && typeof item.key === 'string' && typeof item.labelEn === 'string' && typeof item.labelAr === 'string'
+    && (item.value === null || ['string', 'number', 'boolean'].includes(typeof item.value)));
 }
 
 function transitionAction(value: unknown): value is ComplaintDetail['allowedActions'][number] {

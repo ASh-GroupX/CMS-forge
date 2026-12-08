@@ -5,16 +5,25 @@ import type { ReactNode } from 'react';
 import { resolveLocale, staffShellText } from '../../i18n/staff-shell';
 import { logoutStaffAction } from '../../lib/staff-auth-actions';
 import { getStaffSessionPrincipal } from '../../lib/staff-session-api';
-import { AppShell, type StaffNavKey } from '../app-shell';
+import {
+  STAFF_NAV,
+  firstAllowedPath,
+  isRouteForbidden,
+  navForPrincipal,
+  shouldRedirectStaffRoute,
+} from '../../lib/staff-nav-rules';
+import { AppShell } from '../app-shell';
+import { canAccessRedirectIntake } from './redirect-complaints/actions';
 
-const ROLE_NAV: Record<string, readonly StaffNavKey[]> = {
-  ADMIN: ['today', 'board', 'sent', 'promises', 'handoff', 'queue', 'ticketBoard', 'reports', 'manager', 'dashboard', 'create', 'admin', 'audit', 'notifications', 'groups'],
-  CR_MANAGER: ['today', 'board', 'sent', 'promises', 'handoff', 'queue', 'ticketBoard', 'reports', 'manager', 'dashboard', 'audit', 'notifications', 'groups'],
-  BRANCH_MANAGER: ['today', 'board', 'sent', 'promises', 'handoff', 'queue', 'ticketBoard', 'reports', 'manager', 'dashboard', 'audit', 'notifications', 'groups'],
-  MGMT_READONLY: ['board', 'promises', 'handoff', 'queue', 'ticketBoard', 'reports', 'manager', 'dashboard', 'audit', 'notifications', 'groups'],
-};
-
-const STAFF_NAV: readonly StaffNavKey[] = ['today', 'board', 'sent', 'promises', 'handoff', 'queue', 'ticketBoard', 'reports', 'dashboard', 'create', 'notifications', 'groups'];
+export {
+  firstAllowedPath,
+  isRouteForbidden,
+  navForPrincipal,
+  shouldRedirectStaffRoute,
+  ROUTE_NAV_MAP,
+  STAFF_NAV,
+  ROLE_NAV,
+} from '../../lib/staff-nav-rules';
 
 export default async function StaffLayout({ children }: { children: ReactNode }) {
   const requestHeaders = await headers();
@@ -26,7 +35,18 @@ export default async function StaffLayout({ children }: { children: ReactNode })
   if (shouldRedirectStaffRoute(Boolean(principal), activePath)) {
     redirect(`/?locale=${locale}`);
   }
-  const allowedNav = principal ? navForPrincipal(ROLE_NAV[principal.roleCode] ?? STAFF_NAV, principal.permissions) : STAFF_NAV;
+  let allowedNav = principal
+    ? navForPrincipal(principal.roleCode, principal.permissions, {
+        viewMode: principal.viewMode,
+        allowedNavKeys: principal.allowedNavKeys,
+      })
+    : STAFF_NAV;
+
+  if (principal && await canAccessRedirectIntake() && (!principal.allowedNavKeys?.length || principal.allowedNavKeys.includes('redirectComplaints'))) allowedNav = [...allowedNav, 'redirectComplaints'];
+
+  if (activePath && isRouteForbidden(activePath, allowedNav, principal?.allowedNavKeys)) {
+    redirect(firstAllowedPath(allowedNav, locale));
+  }
 
   return (
     <AppShell
@@ -36,7 +56,7 @@ export default async function StaffLayout({ children }: { children: ReactNode })
       navKeys={allowedNav}
       principal={principal}
       sidebarBefore={principal ? (
-        <form action={logoutStaffAction} className="mb-4">
+        <form action={logoutStaffAction} className="mb-4" data-staff-logout>
           <input name="locale" type="hidden" value={locale} />
           <button className="rounded-sm border border-line-subtle bg-surface px-3 py-2 text-sm font-semibold hover:bg-surface-raised focus:outline-none focus:ring-2 focus:ring-brand" type="submit">
             {t.auth.logout}
@@ -47,20 +67,4 @@ export default async function StaffLayout({ children }: { children: ReactNode })
       {children}
     </AppShell>
   );
-}
-
-export function shouldRedirectStaffRoute(hasPrincipal: boolean, pathname: string): boolean {
-  return !hasPrincipal && !pathname.startsWith('/auth/reset');
-}
-
-function navForPrincipal(nav: readonly StaffNavKey[], permissions: readonly string[]): readonly StaffNavKey[] {
-  const has = (permission: string) => permissions.includes(permission);
-  return nav.filter((key) => {
-    if (key === 'admin') return has('USERS_MANAGE') || has('ROLES_MANAGE') || has('MASTER_DATA_MANAGE') || has('NOTIFICATIONS_MANAGE');
-    if (key === 'audit') return has('AUDIT_VIEW');
-    if (key === 'handoff') return has('COMPLAINT_ASSIGN');
-    if (key === 'reports' || key === 'dashboard' || key === 'manager' || key === 'promises') return has('REPORT_VIEW');
-    if (key === 'create') return has('COMPLAINT_CREATE');
-    return true;
-  });
 }

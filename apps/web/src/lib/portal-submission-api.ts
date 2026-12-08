@@ -1,4 +1,5 @@
 import { attachmentFileToBase64, validateAttachmentFile } from './attachment-file-policy';
+import type { BookingCarOption, PortalField } from '../../../../packages/contracts/src/portal-form';
 
 export type PortalComplaintAttachmentRequest = {
   fileName: string;
@@ -11,7 +12,7 @@ export type PortalComplaintCreateRequest = {
   customerName: string;
   customerPhone: string;
   categoryId?: string;
-  subcategoryId?: string;
+  departmentId?: string;
   description: string;
   incidentAt: string;
   branchId?: string;
@@ -20,7 +21,11 @@ export type PortalComplaintCreateRequest = {
   manualTriage?: boolean;
   vehicleRelated?: boolean;
   vehicleVin?: string | null;
+  vehicleBrand: string;
+  vehicleModel: string;
+  odometer?: number | null;
   attachments?: PortalComplaintAttachmentRequest[];
+  customFields?: Record<string, string | number | boolean>;
 };
 
 export type PortalFieldError = { field: string; code: string; message: string };
@@ -43,9 +48,15 @@ export type PortalComplaintCreateResponse = {
     attachmentWarning?: PortalAttachmentWarning;
   };
 };
-export type PortalSubmissionOption = { id: string; nameEn: string; nameAr: string; parentId?: string | null };
+export type PortalSubmissionOption = { id: string; nameEn: string; nameAr: string; departmentId?: string | null; branchId?: string | null };
 export type PortalSubmissionOptions = {
+  fields?: PortalField[];
+  formVersion?: number | null;
+  carModels?: BookingCarOption[];
+  phoneCountryCode?: string;
+  incidentDate?: string;
   branches: PortalSubmissionOption[];
+  departments: Array<{ id: string; nameEn: string; nameAr: string; branchId?: string | null }>;
   categories: PortalSubmissionOption[];
   severities: Array<'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'>;
 };

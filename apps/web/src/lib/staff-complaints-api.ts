@@ -1,7 +1,7 @@
-export type ComplaintStatus = 'DRAFT' | 'SUBMITTED' | 'MANAGER_REVIEW' | 'BRANCH_REVIEW' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED' | 'REOPENED' | 'REJECTED';
+export type ComplaintStatus = 'DRAFT' | 'SUBMITTED' | 'MANAGER_REVIEW' | 'BRANCH_REVIEW' | 'IN_PROGRESS' | 'RESOLVED' | 'COMPLETED' | 'CLOSED' | 'REOPENED' | 'REJECTED';
 
 export type ComplaintSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
-export type ComplaintTransitionAction = 'SUBMIT' | 'ACCEPT_INTAKE' | 'REJECT_AS_INVALID' | 'APPROVE_AND_ROUTE' | 'SEND_BACK' | 'ASSIGN_INVESTIGATION' | 'RESOLVE_DIRECTLY' | 'REJECT_AFTER_REVIEW' | 'ADD_INVESTIGATION_UPDATE' | 'RESOLVE' | 'REJECT_AFTER_INVESTIGATION' | 'CLOSE' | 'REJECT_RESOLUTION' | 'REOPEN' | 'ROUTE_AGAIN';
+export type ComplaintTransitionAction = 'SUBMIT' | 'ACCEPT_INTAKE' | 'REJECT_AS_INVALID' | 'APPROVE_AND_ROUTE' | 'SEND_BACK' | 'ASSIGN_INVESTIGATION' | 'RESOLVE_DIRECTLY' | 'REJECT_AFTER_REVIEW' | 'ADD_INVESTIGATION_UPDATE' | 'RESOLVE' | 'COMPLETE' | 'REJECT_AFTER_INVESTIGATION' | 'CLOSE' | 'REJECT_RESOLUTION' | 'REOPEN' | 'ROUTE_AGAIN';
 
 export type ComplaintQueueItem = {
   id: string;
@@ -14,6 +14,14 @@ export type ComplaintQueueItem = {
   displayTimeZone: string;
   ownerId: string | null;
   ownerName?: string | null;
+  ownerNameAr?: string | null;
+  ownerPhone?: string | null;
+  backupOfficerId?: string | null;
+  backupOfficerName?: string | null;
+  backupOfficerNameAr?: string | null;
+  assignedDepartmentId?: string | null;
+  assignedDepartmentName?: string | null;
+  assignedDepartmentNameAr?: string | null;
   slaState: 'ON_TRACK' | 'WARNING' | 'BREACHED' | 'CLOSED';
   slaDueAt: string | null;
   slaStage: string | null;
@@ -52,10 +60,15 @@ export type ComplaintCustomerDetail = { id: string; name: string; phone: string 
 export type ComplaintVehicleDetail = { id: string; vin: string; plate: string; make: string; model: string; year: number; source: 'LOCAL' | 'MANUAL' | 'DMS' };
 
 export type ComplaintDetail = ComplaintQueueItem & {
+  submittedVehicle?: { make: string; model: string; vin: string | null } | null;
+  portalAnswers?: Array<{ key: string; labelEn: string; labelAr: string; value: string | number | boolean | null }>;
   categoryId: string;
   categoryName: string;
   categoryNameAr: string;
+  assignedDepartmentName?: string | null;
+  assignedDepartmentNameAr?: string | null;
   description: string;
+  descriptionAr?: string | null;
   incidentAt: string | null;
   customer: ComplaintCustomerDetail;
   vehicle: ComplaintVehicleDetail | null;
@@ -65,9 +78,37 @@ export type ComplaintDetail = ComplaintQueueItem & {
   vehicleSource: 'LOCAL' | 'MANUAL' | 'DMS' | null;
   manualVehicle: boolean;
   vehicleDataUnavailableReason: string | null;
+  channel: string | null;
+  customerType: string | null;
+  lastServiceDate: string | null;
+  odometer: number | null;
+  warrantyActive: boolean | null;
+  salesAdvisorName: string | null;
+  rootCauseCategory: string | null;
+  repeatCustomer: boolean | null;
+  alternativeCarProvided?: boolean;
+  ownerPhone?: string | null;
+  backupOfficerId?: string | null;
+  backupOfficerName?: string | null;
+  backupOfficerPhone?: string | null;
+  collaboratorId?: string | null;
+  collaboratorName?: string | null;
+  collaboratorPhone?: string | null;
+  isJustified?: boolean | null;
+  satisfactionStatus?: string | null;
+  investigationNotes?: string | null;
+  investigationAuthor?: { name: string; nameAr: string } | null;
+  investigatedAt?: string | null;
   statusHistory: ComplaintStatusTimelineItem[];
   caseSummary: ComplaintCaseSummary | null;
   allowedActions: ComplaintTransitionAction[];
+  canDelete?: boolean;
+  createdBy?: { name: string; nameAr: string; phone?: string | null } | null;
+  approvedBy?: { name: string; nameAr: string; phone?: string | null } | null;
+  assignedBy?: { name: string; nameAr: string; departmentName?: string; departmentNameAr?: string; phone?: string | null } | null;
+  type?: string | undefined;
+  templateId?: string | null | undefined;
+  templateData?: any | undefined;
 };
 
 export type StaffApiError = {
@@ -93,7 +134,7 @@ export type StaffComplaintCreateRequest = {
   customerNumber?: string | null;
   customerSource?: ComplaintDetail['customerSource'];
   categoryId: string;
-  subcategoryId: string;
+
   description: string;
   incidentAt: string;
   subject: string;
@@ -107,6 +148,22 @@ export type StaffComplaintCreateRequest = {
   vehicleModelYear?: number | null;
   vehicleSource?: ComplaintDetail['vehicleSource'];
   vehicleDataUnavailableReason?: string | null;
+  channel?: string | null;
+  customerType?: string | null;
+  lastServiceDate?: string | null;
+  odometer?: number | null;
+  warrantyActive?: boolean | null;
+  salesAdvisorName?: string | null;
+  rootCauseCategory?: string | null;
+  repeatCustomer?: boolean | null;
+  departmentId?: string | null;
+  ownerId?: string | null;
+  backupOfficerId?: string | null;
+  collaboratorId?: string | null;
+  alternativeCarProvided?: boolean;
+  type?: string;
+  templateId?: string | null;
+  templateData?: any;
 };
 
 export type StaffComplaintCreateResponse = {
@@ -124,6 +181,7 @@ export type StaffComplaintCorrectionRequest = {
   manualVehicle?: boolean;
   vehicleRelated?: boolean;
   vehicleDataUnavailableReason?: string | null;
+  departmentId?: string | null;
 };
 
 export type StaffComplaintCorrectionResponse = {
@@ -133,7 +191,21 @@ export type StaffComplaintCorrectionResponse = {
   };
 };
 
-export type StaffComplaintTransitionRequest = { status: ComplaintStatus; action: ComplaintTransitionAction; reason?: string | null; targetBranchId?: string | null; targetDepartmentId?: string | null; ownerId?: string | null; resolutionType?: string | null; resolutionSummary?: string | null; customerCommunicationStatus?: string | null; vehicleDataUnavailableReason?: string | null };
+export type StaffComplaintTransitionRequest = {
+  status: ComplaintStatus;
+  action: ComplaintTransitionAction;
+  reason?: string | null;
+  targetBranchId?: string | null;
+  targetDepartmentId?: string | null;
+  ownerId?: string | null;
+  resolutionType?: string | null;
+  resolutionSummary?: string | null;
+  customerCommunicationStatus?: string | null;
+  vehicleDataUnavailableReason?: string | null;
+  isJustified?: boolean | null;
+  satisfactionStatus?: string | null;
+  investigationNotes?: string | null;
+};
 
 export type StaffComplaintTransitionResponse = {
   transition: {

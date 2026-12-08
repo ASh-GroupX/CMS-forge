@@ -3,10 +3,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
-import { FormSelect } from '../ui/form-select';
 import { Textarea } from '../ui/textarea';
 import { StateBlock } from '../shared/ui-primitives';
 import { LocalizedFileInput } from '../shared/localized-file-input';
+import { ComplaintVehicleSelect } from '../shared/complaint-vehicle-select';
+import { defaultPortalFields, type PortalField } from '../../../../../packages/contracts/src/portal-form';
+import { PortalCustomFields, customValues } from './custom-fields';
 import { portalSubmissionText, type PortalLocale } from '../../i18n/portal-submission';
 import {
   portalSubmissionAttachments,
@@ -14,7 +16,6 @@ import {
   type PortalAttachmentWarning,
   type PortalComplaintCreateRequest,
   type PortalFieldError,
-  type PortalSubmissionOption,
   type PortalSubmissionOptions,
 } from '../../lib/portal-submission-api';
 export type PortalSubmissionFixtureState = 'loading' | 'validation' | 'success' | 'error';
@@ -37,13 +38,10 @@ export function PortalSubmissionScreen({
   state?: PortalSubmissionFixtureState | undefined;
 }) {
   const t = portalSubmissionText[locale];
-  const resolvedOptions = options ?? emptyOptions;
-  const categories = resolvedOptions.categories.filter((option) => !option.parentId);
-  const optionsUnavailable = !hasRequiredOptions(resolvedOptions);
+  const fields = options?.fields ?? defaultPortalFields;
+  const field = (key: string) => fields.find((item) => item.key === key) ?? defaultPortalFields.find((item) => item.key === key)!;
+  const fieldLabel = (key: string) => { const item = field(key); return `${locale === 'ar' ? item.labelAr : item.labelEn}${item.required ? ' *' : ''}`; };
   const [submitState, setSubmitState] = useState<SubmitState>({ kind: 'idle' });
-  const [categoryId, setCategoryId] = useState('');
-  const [vehicleRelated, setVehicleRelated] = useState(false);
-  const subcategories = resolvedOptions.categories.filter((option) => option.parentId && (!categoryId || option.parentId === categoryId));
   const visibleState = submitState.kind === 'idle' ? previewState(state, reference, locale, attachmentWarning) : submitState;
   const messageState = visibleState;
   const fieldErrors = visibleState.kind === 'validation' ? visibleState.fieldErrors : [];
@@ -59,7 +57,10 @@ export function PortalSubmissionScreen({
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     const complaint = buildPortalComplaintSubmission(formData);
-    const localErrors = validateSubmission(complaint);
+    complaint.customFields = customValues(formData, fields);
+    const phone = complaint.customerPhone.replace(/[\s()\-]/g, '');
+    complaint.customerPhone = !phone ? '' : phone.startsWith('+') ? phone : `${options?.phoneCountryCode ?? '+962'}${phone.replace(/^0+/, '')}`;
+    const localErrors = validateSubmission(complaint, fields, portalAttachmentFiles(formData).length);
     const attachmentResult = await portalSubmissionAttachments(portalAttachmentFiles(formData));
     if (!attachmentResult.ok) localErrors.push(attachmentResult.error);
     if (localErrors.length) {
@@ -87,55 +88,40 @@ export function PortalSubmissionScreen({
   return (
     <section lang={t.lang} dir={t.dir} className="grid gap-4" aria-label={t.title}>
       <PortalSubmissionMessage locale={locale} state={messageState} />
+      {options === null && <div className="grid gap-2"><StateBlock message={t.states.options} tone="warning" /><Button asChild variant="outline"><a href={`/portal?locale=${locale}`}>{t.actions.retryOptions}</a></Button></div>}
 
       {submitted ? null : (
-      <form className="grid gap-4 rounded-md border border-line-subtle bg-surface p-portal-card shadow-sm md:grid-cols-2" onSubmit={onSubmit} ref={formRef}>
+      <form className="relative grid gap-6 rounded-2xl border border-line-subtle bg-surface p-6 md:p-8 shadow-xl md:grid-cols-2" onSubmit={onSubmit} ref={formRef}>
           <StateBlock className="md:col-span-2" message={t.privacy} />
           {fieldErrors.length ? <section className="rounded-sm border border-status-error-border bg-status-error-bg p-3 text-sm text-status-error md:col-span-2" role="alert"><p className="font-semibold">{t.states.validation}</p><ul className="mt-2 grid gap-1">{fieldErrors.map((error) => <li key={`${error.field}-${error.code}`}><a className="underline" href={`#${error.field}`}>{fieldError(fieldErrors, error.field, locale)}</a></li>)}</ul></section> : null}
           <FieldGroup title={t.sections.contact}>
-            <TextField error={fieldError(fieldErrors, 'customerName', locale)} label={t.fields.customerName} name="customerName" />
-            <TextField error={fieldError(fieldErrors, 'customerPhone', locale)} label={t.fields.customerPhone} name="customerPhone" type="tel" />
+            <TextField error={fieldError(fieldErrors, 'customerName', locale)} label={fieldLabel('customerName')} name="customerName" required={field('customerName').required} />
+            <TextField error={fieldError(fieldErrors, 'customerPhone', locale)} label={fieldLabel('customerPhone')} name="customerPhone" type="tel" required={field('customerPhone').required} />
           </FieldGroup>
           <FieldGroup title={t.sections.complaint}>
-            <input name="manualTriage" type="hidden" value={optionsUnavailable ? 'true' : 'false'} />
-            {optionsUnavailable ? (
-              <div className="grid gap-2 md:col-span-2">
-                <StateBlock message={t.states.options} tone="warning" />
-                <Button asChild type="button" variant="outline"><a href={`?locale=${locale}`}>{t.actions.retryOptions}</a></Button>
-              </div>
-            ) : (
-              <>
-                <SelectField choose={t.choices.choose} error={fieldError(fieldErrors, 'branchId', locale)} label={t.fields.branch} name="branchId" options={selectOptions(resolvedOptions.branches, locale)} />
-                <SelectField choose={t.choices.choose} error={fieldError(fieldErrors, 'categoryId', locale)} label={t.fields.category} name="categoryId" onChange={setCategoryId} options={selectOptions(categories, locale)} />
-                <SelectField choose={t.choices.choose} disabled={!categoryId} error={fieldError(fieldErrors, 'subcategoryId', locale)} key={categoryId} label={t.fields.subcategory} name="subcategoryId" options={selectOptions(subcategories, locale)} />
-                <SelectField choose={t.choices.choose} error={fieldError(fieldErrors, 'severity', locale)} label={t.fields.severity} name="severity" options={resolvedOptions.severities.map((value) => ({ label: t.severityLabels[value], value }))} />
-              </>
-            )}
+            <input name="manualTriage" type="hidden" value="true" />
             <Label className="grid gap-1 text-sm font-medium" htmlFor="incidentAt">
-              {t.fields.incidentAt}
-              <Input aria-describedby={fieldError(fieldErrors, 'incidentAt', locale) ? 'incidentAt-error' : undefined} aria-invalid={Boolean(fieldError(fieldErrors, 'incidentAt', locale))} className="min-h-11" id="incidentAt" name="incidentAt" type="date" />
+              {fieldLabel('incidentAt')}
+              <Input aria-describedby={fieldError(fieldErrors, 'incidentAt', locale) ? 'incidentAt-error' : undefined} aria-invalid={Boolean(fieldError(fieldErrors, 'incidentAt', locale))} className="min-h-11" defaultValue={options?.incidentDate ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Amman', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())} id="incidentAt" name="incidentAt" type="date" required={field('incidentAt').required} />
               <FieldError id="incidentAt-error" message={fieldError(fieldErrors, 'incidentAt', locale)} />
             </Label>
-            <TextField error={fieldError(fieldErrors, 'subject', locale)} label={t.fields.subject} name="subject" />
             <Label className="grid gap-1 text-sm font-medium md:col-span-2" htmlFor="description">
-              {t.fields.description}
-              <Textarea aria-describedby={fieldError(fieldErrors, 'description', locale) ? 'description-error' : undefined} aria-invalid={Boolean(fieldError(fieldErrors, 'description', locale))} className="min-h-28" id="description" name="description" />
+              {fieldLabel('description')}
+              <Textarea aria-describedby={fieldError(fieldErrors, 'description', locale) ? 'description-error' : undefined} aria-invalid={Boolean(fieldError(fieldErrors, 'description', locale))} className="min-h-28" id="description" name="description" required={field('description').required} />
               <FieldError id="description-error" message={fieldError(fieldErrors, 'description', locale)} />
             </Label>
           </FieldGroup>
           <FieldGroup title={t.sections.vehicle}>
-            <Label className="flex items-center gap-2 text-sm font-medium">
-              <Input className="size-4" name="vehicleRelated" onChange={(event) => setVehicleRelated(event.currentTarget.checked)} type="checkbox" />
-              {t.fields.vehicleRelated}
-            </Label>
-            {vehicleRelated ? <TextField error={fieldError(fieldErrors, 'vehicleVin', locale)} label={t.fields.vehicleVin} name="vehicleVin" /> : null}
+            <ComplaintVehicleSelect models={options?.carModels ?? []} locale={locale} brandLabel={locale === 'ar' ? field('vehicleBrand').labelAr : field('vehicleBrand').labelEn} modelLabel={locale === 'ar' ? field('vehicleModel').labelAr : field('vehicleModel').labelEn} requiredBrand={field('vehicleBrand').required} requiredModel={field('vehicleModel').required} />
+            <TextField error={fieldError(fieldErrors, 'vehicleVin', locale)} label={fieldLabel('vehicleVin')} name="vehicleVin" required={field('vehicleVin').required} />
+            <TextField error={fieldError(fieldErrors, 'odometer', locale)} label={fieldLabel('odometer')} name="odometer" type="number" required={field('odometer').required} />
           </FieldGroup>
           <FieldGroup title={t.sections.attachments}>
             <details className="rounded-sm border border-line-subtle bg-surface px-3 py-2 md:col-span-2">
-              <summary className="cursor-pointer text-sm font-semibold text-content-strong">{t.fields.attachment}</summary>
+              <summary className="cursor-pointer text-sm font-semibold text-content-strong">{fieldLabel('attachments')}</summary>
               <div className="mt-3 grid gap-1 text-sm font-medium">
                 <Label htmlFor="portal-attachments">{t.fields.attachment}</Label>
-                <LocalizedFileInput accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" id="portal-attachments" locale={locale} multiple name="attachments" />
+                <LocalizedFileInput accept=".jpg,.jpeg,image/jpeg" id="portal-attachments" locale={locale} multiple name="attachments" />
                 <FieldError message={fieldError(fieldErrors, 'attachments', locale)} />
               </div>
               <p className="mt-3 rounded-sm border border-line-subtle bg-surface px-3 py-2 text-sm text-content-muted">{t.attachmentDeferred}</p>
@@ -144,9 +130,12 @@ export function PortalSubmissionScreen({
               </ul>
             </details>
           </FieldGroup>
+          <FieldGroup title={locale === 'ar' ? 'معلومات إضافية' : 'Additional information'}>
+            <PortalCustomFields fields={fields} locale={locale} error={(key) => fieldError(fieldErrors, key, locale)} />
+          </FieldGroup>
 
-          <Button className="min-h-11 focus:ring-2 focus:ring-ring md:col-span-2" disabled={visibleState.kind === 'loading'} type="submit">
-            {visibleState.kind === 'loading' ? t.actions.submitting : optionsUnavailable ? t.actions.submitManualReview : t.actions.submit}
+          <Button className="min-h-12 w-full text-base font-medium transition-transform active:scale-95 shadow-md md:col-span-2" disabled={visibleState.kind === 'loading' || options === null} type="submit">
+            {visibleState.kind === 'loading' ? t.actions.submitting : t.actions.submit}
           </Button>
       </form>
       )}
@@ -160,19 +149,14 @@ export function buildPortalComplaintSubmission(formData: FormData): PortalCompla
     customerPhone: textValue(formData, 'customerPhone'),
     description: textValue(formData, 'description'),
     incidentAt: incidentAtValue(textValue(formData, 'incidentAt')),
-    subject: textValue(formData, 'subject'),
-    ...(formData.get('manualTriage') === 'true' ? { manualTriage: true } : {}),
-    vehicleRelated: formData.get('vehicleRelated') === 'on',
+    subject: '',
+    manualTriage: true,
+    vehicleRelated: true,
     vehicleVin: optionalTextValue(formData, 'vehicleVin'),
+    vehicleBrand: textValue(formData, 'vehicleBrand'),
+    vehicleModel: textValue(formData, 'vehicleModel'),
+    odometer: optionalNumberValue(formData, 'odometer'),
   };
-  const categoryId = optionalTextValue(formData, 'categoryId');
-  const subcategoryId = optionalTextValue(formData, 'subcategoryId');
-  const branchId = optionalTextValue(formData, 'branchId');
-  const severity = optionalTextValue(formData, 'severity') as PortalComplaintCreateRequest['severity'] | undefined;
-  if (categoryId) request.categoryId = categoryId;
-  if (subcategoryId) request.subcategoryId = subcategoryId;
-  if (branchId) request.branchId = branchId;
-  if (severity) request.severity = severity;
   return request;
 }
 
@@ -189,7 +173,6 @@ function PortalSubmissionMessage({ locale, state }: { locale: PortalLocale; stat
 function ReferenceSuccess({ attachmentCount, attachmentWarning, locale, referenceNumber }: { attachmentCount: number; attachmentWarning?: PortalAttachmentWarning | undefined; locale: PortalLocale; referenceNumber: string }) {
   const t = portalSubmissionText[locale];
   const [copied, setCopied] = useState(false);
-  const trackHref = `/portal/track?locale=${locale}&reference=${encodeURIComponent(referenceNumber)}`;
   const submitHref = `/portal?locale=${locale}`;
   return (
     <section className="grid gap-3 rounded-md border border-status-success bg-status-success/10 p-3" aria-label={t.states.success} role="status">
@@ -203,7 +186,7 @@ function ReferenceSuccess({ attachmentCount, attachmentWarning, locale, referenc
         {t.states.reference}
         <Input className="min-h-11 font-mono" readOnly value={referenceNumber} />
       </Label>
-      <div className="rounded-sm border border-line-subtle bg-surface px-3 py-2 text-sm text-content-muted"><h2 className="font-semibold text-content-strong">{t.next.title}</h2><ul className="mt-1 grid gap-1">{t.next.items.map((item) => <li key={item}>{item}</li>)}</ul></div>
+      <div className="rounded-sm border border-line-subtle bg-surface px-3 py-2 text-sm text-content-muted"><h2 className="font-semibold text-content-strong">{t.next.title}</h2><p className="mt-1">{t.next.items[0]}</p></div>
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
@@ -213,9 +196,6 @@ function ReferenceSuccess({ attachmentCount, attachmentWarning, locale, referenc
           }}
         >
           {copied ? actionText(t, 'copied', t.states.reference) : actionText(t, 'copyReference', t.states.reference)}
-        </Button>
-        <Button asChild type="button">
-          <a href={trackHref}>{actionText(t, 'track', t.subtitle)}</a>
         </Button>
         <Button asChild type="button" variant="outline">
           <a href={submitHref}>{actionText(t, 'submitAnother', t.actions.submit)}</a>
@@ -230,30 +210,25 @@ function actionText(t: (typeof portalSubmissionText)[PortalLocale], key: 'copied
 }
 
 function FieldGroup({ children, title }: { children: React.ReactNode; title: string }) {
-  return <section className="grid content-start gap-3 rounded-md bg-surface-raised p-3 md:col-span-2 md:grid-cols-2" aria-label={title}><h2 className="text-sm font-semibold md:col-span-2">{title}</h2>{children}</section>;
-}
-
-function TextField({ error, label, name, type = 'text' }: { error?: string | undefined; label: string; name: string; type?: string }) {
-  return <Label className="grid gap-1 text-sm font-medium" htmlFor={name}>{label}<Input aria-describedby={error ? `${name}-error` : undefined} aria-invalid={Boolean(error)} className="min-h-11" id={name} name={name} type={type} /><FieldError id={`${name}-error`} message={error} /></Label>;
-}
-
-function SelectField({ choose, disabled = false, error, label, name, onChange, options }: { choose: string; disabled?: boolean; error?: string | undefined; label: string; name: string; onChange?: (value: string) => void; options: Array<{ label: string; value: string }> }) {
   return (
-    <Label className="grid gap-1 text-sm font-medium" htmlFor={name}>
-      {label}
-      <FormSelect aria-describedby={error ? `${name}-error` : undefined} aria-invalid={Boolean(error)} className="min-h-11" disabled={disabled} id={name} name={name} onValueChange={onChange} options={options} placeholder={choose} />
-      <FieldError id={`${name}-error`} message={error} />
-    </Label>
+    <section className="grid content-start gap-5 rounded-xl bg-surface-raised p-5 md:col-span-2 md:grid-cols-2 border border-line shadow-sm transition-shadow hover:shadow-md" aria-label={title}><h2 className="text-base font-semibold tracking-tight md:col-span-2">{title}</h2>{children}</section>
   );
+}
+
+function TextField({ error, label, name, type = 'text', required = false }: { error?: string | undefined; label: string; name: string; type?: string; required?: boolean }) {
+  return <Label className="grid gap-1 text-sm font-medium" htmlFor={name}>{label}<Input aria-describedby={error ? `${name}-error` : undefined} aria-invalid={Boolean(error)} className="min-h-11" id={name} name={name} type={type} required={required} autoComplete={name === 'customerName' ? 'name' : name === 'customerPhone' ? 'tel' : 'off'} {...(name === 'odometer' ? { min: 0, max: 10000000, step: 1 } : { maxLength: name === 'vehicleVin' ? 17 : 200 })} /><FieldError id={`${name}-error`} message={error} /></Label>;
 }
 
 function FieldError({ id, message }: { id?: string; message?: string | undefined }) { return message ? <span className="text-xs font-semibold text-status-error" id={id} role="alert">{message}</span> : null; }
 
-function validateSubmission(input: PortalComplaintCreateRequest): PortalFieldError[] {
-  const required = input.manualTriage ? ['customerName', 'customerPhone', 'description', 'incidentAt', 'subject'] : ['customerName', 'customerPhone', 'categoryId', 'subcategoryId', 'description', 'incidentAt', 'branchId', 'subject', 'severity'];
-  return required
-    .filter((field) => !String(input[field as keyof PortalComplaintCreateRequest] ?? '').trim())
-    .map((field) => ({ field, code: 'REQUIRED', message: `${field} is required.` }));
+function validateSubmission(input: PortalComplaintCreateRequest, fields: PortalField[] = defaultPortalFields, fileCount = 0): PortalFieldError[] {
+  const required = fields.filter((field) => field.enabled && field.required).map((field) => field.key);
+  const errors = required
+    .filter((field) => field === 'attachments' ? fileCount === 0 : field.startsWith('custom_') ? !String(input.customFields?.[field] ?? '').trim() : !String(input[field as keyof PortalComplaintCreateRequest] ?? '').trim())
+    .map((field) => ({ field: field.startsWith('custom_') ? `customFields.${field}` : field, code: 'REQUIRED', message: `${field} is required.` }));
+  if (input.vehicleVin && !/^[A-HJ-NPR-Z0-9]{17}$/i.test(input.vehicleVin)) errors.push({ field: 'vehicleVin', code: 'INVALID', message: 'Invalid VIN.' });
+  if (input.odometer !== null && input.odometer !== undefined && (!Number.isSafeInteger(input.odometer) || input.odometer < 0 || input.odometer > 10000000)) errors.push({ field: 'odometer', code: 'INVALID', message: 'Invalid odometer.' });
+  return errors;
 }
 
 function fieldError(errors: PortalFieldError[], field: string, locale: PortalLocale): string | undefined {
@@ -278,6 +253,10 @@ function textValue(formData: FormData, field: string): string {
 function optionalTextValue(formData: FormData, field: string): string | null {
   return textValue(formData, field) || null;
 }
+function optionalNumberValue(formData: FormData, field: string): number | null {
+  const value = textValue(formData, field);
+  return value ? Number(value) : null;
+}
 function incidentAtValue(value: string): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00.000Z` : value;
 }
@@ -285,12 +264,3 @@ function portalAttachmentFiles(formData: FormData): File[] {
   if (typeof File === 'undefined') return [];
   return formData.getAll('attachments').filter((value): value is File => value instanceof File && value.size > 0 && Boolean(value.name.trim()));
 }
-function selectOptions(options: PortalSubmissionOption[], locale: PortalLocale): Array<{ label: string; value: string }> {
-  return options.map((option) => ({ label: locale === 'ar' ? option.nameAr : option.nameEn, value: option.id }));
-}
-
-function hasRequiredOptions(options: PortalSubmissionOptions): boolean {
-  return Boolean(options.branches.length && options.categories.some((option) => !option.parentId) && options.categories.some((option) => option.parentId) && options.severities.length);
-}
-
-const emptyOptions: PortalSubmissionOptions = { branches: [], categories: [], severities: [] };

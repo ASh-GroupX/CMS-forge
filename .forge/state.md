@@ -1,33 +1,12 @@
 # Current State
+Date: 2026-12-06
+Status: Admin hub verified locally; country foundations in progress
+Risk: High (country isolation and super-admin authority)
 
-Status: GitHub-managed production deployment active and externally verified
-Phase: Production deployment hardening
-Next Task: Rotate exposed credentials and complete authenticated multi-role smoke
-Model Tier: GPT-5.5 Extra High or equivalent
-
-## How to use this file
-
-SNAPSHOT only. REPLACE each run, never append. Per-task detail -> evidence.md.
-Prior state history is in `.forge/archive/state-archive.md`.
-
-## Snapshot
-
-- Host Nginx routes `cms.laith-alobaidi-crm.com` to the GitHub-managed Caddy
-  gateway on `127.0.0.1:8080`.
-- The authoritative manual database was backed up and restored into
-  `cms-auto-prod_postgres-data`; selected row counts matched exactly before and
-  after restore, and migration 29 applied successfully.
-- Production commit `45865725` deployed through Actions run `29728937945`,
-  attempt 2. Public HTTPS returns that exact SHA in `X-CMS-Deployment` and API
-  health is `ok`.
-- API, web, worker, Caddy, PostgreSQL, and Redis passed the workflow health gate.
-- Port 8080 is loopback-only and is not reachable externally.
-- The first deployment attempt hit a transient 15-second SSH reachability
-  timeout; the workflow now allows a bounded 60-second retry window.
-- Manual API and web containers remain stopped. Their PostgreSQL and Redis
-  containers and the cutover backup remain available for rollback.
-
-## Current Stop
-
-Functional deployment cutover is complete. Security closeout still requires
-credential rotation, authenticated multi-role smoke, and off-VPS backup proof.
+- User confirmed ksa.cms.alobaidi-car.com and iraq.cms.alobaidi-car.com, fully separate tickets/users/roles/settings, country admins and one central super admin. Jordan migration deferred.
+- User accepted the existing VPS with CPU/memory limits. Hostinger DNS access verified read-only. Only the existing Jordan VPS is listed; SSH using an existing local identity succeeded. No DNS, server or production data mutations made.
+- Private GitHub repositories created: ASh-GroupX/CMS-Internal-KSA and CMS-Internal-Iraq; source population pending. Existing Git credential-manager authentication used without exposing credentials.
+- Categorized searchable EN/AR admin hub implemented on codex/country-cms-foundation. Passed: sequential web shell 259/259, typecheck, lint/boundaries, OpenAPI, 96 visual previews, 24 accessibility previews, 5 performance previews; hydrated EN/AR 1440/1280/1024/768/390 proof with search/empty/reset, keyboard, restricted-session links and axe. Screenshots inspected; fixed Arabic narrow-width text shrink.
+- Failed: default local production build crashed with V8/Turbopack out-of-memory while host free physical memory was under 400 MB. Initial parallel web tests also hit esbuild memory exhaustion; full sequential rerun Passed. No build pass claimed. Source staging/country CI will supply further proof.
+- Next: populate repositories without credentials/uploads/production data or Jordan auto-deploy; implement and verify reduced internal-only runtime, clean country bootstrap, bounded Compose resources, central super-admin trust. No country launch or phase acceptance claimed.
+- Existing outputs/tmp/uploads remain untouched and excluded.

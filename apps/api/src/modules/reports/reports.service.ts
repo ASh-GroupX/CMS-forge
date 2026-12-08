@@ -15,6 +15,9 @@ import type { DashboardReadRow } from './reports.repository.js';
 export type DashboardReportScope = {
   role: RoleCode;
   branchId?: string | null;
+  departmentId?: string | null;
+  userId?: string | null;
+  permissions?: string[];
   now?: Date | string;
 };
 
@@ -146,6 +149,14 @@ export class ReportsService {
       ...deriveTaskPromiseKpis(taskRows.tasks, taskRows.events, now),
       ...deriveComplaintCaseKpis(complaintCaseRows.records, complaintCaseRows.statusEvents, complaintCaseRows.slaEvents, now),
     };
+  }
+
+  async premiumDashboardSummary(scope: DashboardReportScope) {
+    return await this.reportsRepository.getPremiumDashboardData(
+      scope.branchId ?? null, 
+      scope.departmentId ?? null,
+      scope.userId ?? null
+    );
   }
 
   async exportReport(input: FilteredReportInput & { format: ReportExportFormat; rowLimit?: number }, audit: ReportExportAudit = {}): Promise<ReportExportResult> {

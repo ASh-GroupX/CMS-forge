@@ -21,7 +21,15 @@ export default async function SentTasksPage({
     ...(cookieHeader !== undefined ? { cookieHeader } : {}),
     ...(fetchImpl !== undefined ? { fetchImpl } : {}),
   });
-  return <SentTasks commentAction={commentOnTaskAction} data={data} locale={locale} nudgeAction={nudgeTaskAction} {...resultProp(readResult(params?.task))} />;
+  return (
+    <SentTasks
+      commentAction={commentOnTaskAction}
+      data={data}
+      locale={locale}
+      nudgeAction={nudgeTaskAction}
+      {...resultProp(readResult(params?.task))}
+    />
+  );
 }
 
 function readParam(value: string | string[] | undefined) {

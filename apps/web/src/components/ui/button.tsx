@@ -10,7 +10,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-primary text-primary-foreground shadow-md shadow-primary/15 hover:-translate-y-px hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/20",
+          "bg-primary text-primary-foreground shadow-md shadow-primary/15 hover:-translate-y-px hover:brightness-95 hover:shadow-lg hover:shadow-primary/20",
         destructive:
           "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90",
         outline:
@@ -42,7 +42,7 @@ export interface ButtonProps
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   (
-    { className, variant, size, asChild = false, disabled, onClick, type, ...props },
+    { className, variant, size, asChild = false, disabled, onClick, type = "button", ...props },
     ref
   ) => {
     const Comp = asChild ? Slot : "button"
@@ -56,7 +56,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         disabled={autoDisabled ? true : disabled}
         onClick={onClick}
         ref={ref}
-        type={type}
+        type={asChild ? undefined : type}
       />
     )
   }

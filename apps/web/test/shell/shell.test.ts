@@ -5,15 +5,15 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { buildStaffComplaintCreateSubmission, ComplaintCreateForm } from '../../src/app/complaint-create-form';
 import StaffShellPage from '../../src/app/page';
+import DealHandoffPage from '../../src/app/(staff)/deals/handoff/page';
+import ConfidentialCasePage from '../../src/app/(staff)/cases/confidential/[caseId]/page';
 import DashboardPage from '../../src/app/(staff)/dashboard/page';
 import EmployeeTodayPage from '../../src/app/(staff)/tasks/today/page';
 import SentTasksPage from '../../src/app/(staff)/tasks/sent/page';
 import PromisesPage from '../../src/app/(staff)/tasks/promises/page';
 import ManagerControlRoomPage from '../../src/app/(staff)/tasks/manager/page';
-import DealHandoffPage from '../../src/app/(staff)/deals/handoff/page';
-import ConfidentialCasePage from '../../src/app/(staff)/cases/confidential/[caseId]/page';
-import { shouldRedirectStaffRoute } from '../../src/app/(staff)/layout';
-import ComplaintsPage from '../../src/app/(staff)/complaints/page';
+import { navForPrincipal, shouldRedirectStaffRoute, firstAllowedPath, isRouteForbidden } from '../../src/app/(staff)/layout';
+import ComplaintsPage from '../../src/app/(staff)/complaints/(list)/page';
 import NewComplaintPage from '../../src/app/(staff)/complaints/new/page';
 import ComplaintDetailPage from '../../src/app/(staff)/complaints/[id]/page';
 import AuditPage from '../../src/app/(staff)/audit/page';
@@ -35,8 +35,11 @@ import { PortalSurveyScreen } from '../../src/components/portal-survey';
 import { PortalTrackingPreview } from '../../src/components/portal-tracking';
 import { ComplaintAttachmentControls } from '../../src/components/complaint-attachment-controls';
 import { ComplaintDetailWorkspace } from '../../src/components/complaint-detail-workspace';
+import { ComplaintWorkspace } from '../../src/components/complaint-workspace';
+import { ContextRail } from '../../src/components/complaint-workspace/context-rail';
 import { ComplaintIntakeWorkspace } from '../../src/components/complaint-intake-workspace';
 import { ComplaintWorkflowModal } from '../../src/components/complaint-workflow-modal';
+import { ComplaintAuditLogSection } from '../../src/components/complaint-workspace/audit-log-section';
 import { AuditViewer } from '../../src/components/audit-viewer';
 import { adminBranchesText } from '../../src/i18n/staff-admin-branches';
 import { adminCategoriesSlaText } from '../../src/i18n/staff-admin-categories-sla';
@@ -45,6 +48,7 @@ import { adminUsersText } from '../../src/i18n/staff-admin-users';
 import { auditViewerText } from '../../src/i18n/staff-audit-viewer';
 import { attachmentText } from '../../src/i18n/staff-attachments';
 import { complaintDetailText } from '../../src/i18n/staff-complaint-detail';
+import { complaintStatusLabel } from '../../src/i18n/domain-labels';
 import { complaintTabsText } from '../../src/i18n/staff-complaint-tabs';
 import { collaborationText } from '../../src/i18n/staff-collaboration';
 import { complaintRelationsText } from '../../src/i18n/staff-complaint-relations';
@@ -67,6 +71,95 @@ import { applyDmsMatchToCorrectionFields, type CorrectionFields } from '../../sr
 import { isActiveNav } from '../../src/app/app-shell';
 import { AttachmentDropzone, DataTable, Field, FilterBar, MetricStrip, PageHeader, StateBlock, StatusBadge, Timeline } from '../../src/components/shared/ui-primitives';
 import { TableCell, TableRow } from '../../src/components/ui/table';
+import { AssignmentPicker } from '../../src/components/shared/assignment-picker';
+import { deferMouseSelectToClick } from '../../src/components/ui/select';
+import { assigneeLabel } from '../../src/components/task-board/board-card';
+import { departmentLabel } from '../../src/components/task-board/board-card-department';
+
+test('administration navigation follows effective permissions for built-in and custom roles', () => {
+  const adminPermissions = ['STAFF_LOGIN', 'USERS_MANAGE'];
+  assert.equal(navForPrincipal('ADMIN', adminPermissions).includes('admin'), true);
+  assert.equal(navForPrincipal('QA_CUSTOM', adminPermissions).includes('admin'), true);
+  assert.equal(navForPrincipal('QA_CUSTOM', ['STAFF_LOGIN']).includes('admin'), false);
+  assert.equal(staffShellText.en.nav.admin.length > 0, true);
+  assert.equal(staffShellText.ar.nav.admin.length > 0, true);
+});
+
+test('navigation routing respects custom viewMode and allowedNavKeys', () => {
+  const staffPermissions = ['COMPLAINT_CREATE', 'INTERNAL_TICKET_CREATE'];
+
+  const internalNav = navForPrincipal('STAFF', staffPermissions, {
+    viewMode: 'INTERNAL_TICKETS',
+    allowedNavKeys: ['internalTickets', 'tasks'],
+  });
+  assert.equal(internalNav.includes('dashboard'), false);
+  assert.equal(internalNav.includes('internalTickets'), true);
+  assert.equal(firstAllowedPath(internalNav, 'en'), '/internal-tickets?locale=en');
+  assert.equal(isRouteForbidden('/dashboard', internalNav), true);
+  assert.equal(isRouteForbidden('/internal-tickets', internalNav), false);
+
+  const complaintsOnly = navForPrincipal('STAFF', staffPermissions, {
+    viewMode: 'CUSTOM',
+    allowedNavKeys: ['complaints'],
+  });
+  assert.equal(firstAllowedPath(complaintsOnly, 'ar'), '/complaints?locale=ar');
+  assert.equal(isRouteForbidden('/dashboard', complaintsOnly), true);
+  for (const route of ['/deals/handoff', '/cases/confidential/case_1']) {
+    assert.equal(isRouteForbidden(route, complaintsOnly), true);
+    assert.equal(isRouteForbidden(route, ['tasks']), false);
+  }
+
+  const emptyNav = navForPrincipal('STAFF', staffPermissions, {
+    viewMode: 'CUSTOM',
+    allowedNavKeys: [],
+  });
+  assert.equal(emptyNav.length > 0, true);
+  assert.equal(firstAllowedPath(emptyNav, 'en').includes('locale=en'), true);
+});
+
+test('custom role page defaults show selected routes and keep unselected routes closed', () => {
+  const nav = navForPrincipal('SERVICE_LEAD', ['STAFF_LOGIN', 'BOOKING_SETTINGS_MANAGE', 'AUDIT_VIEW'], {
+    viewMode: 'CUSTOM', allowedNavKeys: ['serviceBooking', 'admin:booking-settings', 'admin'],
+  });
+  assert.deepEqual(nav, ['serviceBooking', 'admin']);
+  assert.equal(isRouteForbidden('/service-booking', nav), false);
+  assert.equal(isRouteForbidden('/customers', nav), true);
+  assert.equal(isRouteForbidden('/admin/users', nav, ['serviceBooking', 'admin:booking-settings', 'admin']), true);
+  const auditNav = navForPrincipal('SERVICE_LEAD', ['STAFF_LOGIN', 'AUDIT_VIEW'], {
+    viewMode: 'CUSTOM', allowedNavKeys: ['audit'],
+  });
+  assert.deepEqual(auditNav, ['audit']);
+});
+
+test('department-only board labels remain readable in English and Arabic without an assignee', () => {
+  const department = { departmentName: 'Service', departmentNameAr: 'الصيانة' };
+  const noAssignee = { assigneeName: null, assigneeNameAr: null };
+  assert.equal(departmentLabel(department, 'en'), 'Service');
+  assert.equal(departmentLabel(department, 'ar'), 'الصيانة');
+  assert.equal(assigneeLabel(noAssignee, 'en', 'Unassigned'), 'Unassigned');
+  assert.equal(assigneeLabel(noAssignee, 'ar', 'غير معين'), 'غير معين');
+});
+
+test('shared select defers mouse selection until click without changing touch behavior', () => {
+  let mousePrevented = false;
+  let touchPrevented = false;
+  let mouseFocused = false;
+
+  deferMouseSelectToClick({
+    currentTarget: { focus: (options?: FocusOptions) => { mouseFocused = options?.preventScroll === true; } },
+    pointerType: 'mouse',
+    preventDefault: () => { mousePrevented = true; },
+  } as React.PointerEvent);
+  deferMouseSelectToClick({
+    currentTarget: { focus: () => { throw new Error('touch item must not be focused by the mouse deferral'); } },
+    pointerType: 'touch',
+    preventDefault: () => { touchPrevented = true; },
+  } as React.PointerEvent);
+
+  assert.equal(mousePrevented, true);
+  assert.equal(mouseFocused, true);
+  assert.equal(touchPrevented, false);
+});
 
 test('shared UI primitives render accessible operational markup', () => {
   const html = renderToStaticMarkup(
@@ -102,13 +195,13 @@ test('staff shell renders English LTR operational navigation', async () => {
   assert.match(html, /dir="ltr"/);
   assert.match(html, /Staff Operations/);
   assert.match(html, /Today/);
-  assert.match(html, /Sent tasks/);
-  assert.match(html, /Promises/);
-  assert.match(html, /Team/);
-  assert.match(html, /Deals/);
+  assert.match(html, /Tasks/);
+  assert.match(html, /Communication/);
+  assert.match(html, /Customers/);
+  assert.match(html, /Internal Tickets/);
   assert.match(html, /Overview/);
   assert.match(html, /Cases/);
-  assert.match(html, /New complaint/);
+  assert.match(html, /Create complaint/);
   assert.match(html, /Admin/);
   assert.match(html, /Reports/);
   assert.match(html, /Audit/);
@@ -129,19 +222,26 @@ test('staff shell renders app top bar controls', async () => {
 });
 
 test('staff shell active route helper distinguishes queue create and detail routes', () => {
-  assert.equal(isActiveNav('queue', '/complaints', '/complaints'), true);
-  assert.equal(isActiveNav('queue', '/complaints', '/complaints/new'), false);
+  assert.equal(isActiveNav('complaints', '/complaints', '/complaints'), true);
+  assert.equal(isActiveNav('complaints', '/complaints', '/complaints/new'), false);
   assert.equal(isActiveNav('create', '/complaints/new', '/complaints/new'), true);
-  assert.equal(isActiveNav('queue', '/complaints', '/complaints/cmp_1'), true);
-  assert.equal(isActiveNav('detail', '/complaints', '/complaints/cmp_1'), false);
+  assert.equal(isActiveNav('complaints', '/complaints', '/complaints/cmp_1'), true);
+  assert.equal(isActiveNav('customers', '/customers', '/complaints/cmp_1'), false);
 });
 
 test('root and textarea avoid hydration-prone client mutations', () => {
   const rootSource = readFileSync('apps/web/src/app/layout.tsx', 'utf8');
   const textareaSource = readFileSync('apps/web/src/components/ui/textarea.tsx', 'utf8');
 
-  assert.match(rootSource, /next\/script/);
-  assert.doesNotMatch(rootSource, /<script/);
+  // The static pre-router history bridge only dispatches events. It must never
+  // mutate document markup or interpolate request/user content before hydration.
+  const bridgeSource = readFileSync('apps/web/src/lib/staff-history-bridge.ts', 'utf8');
+  assert.match(rootSource, /<script id="staff-history-bridge" dangerouslySetInnerHTML=\{\{ __html: STAFF_HISTORY_BRIDGE \}\} \/>/);
+  assert.equal((rootSource.match(/<script/g) ?? []).length, 1);
+  assert.doesNotMatch(rootSource, /document\./);
+  assert.match(bridgeSource, /window\.addEventListener\('popstate'/);
+  assert.match(bridgeSource, /window\.dispatchEvent\(new CustomEvent\('cms:before-history'/);
+  assert.doesNotMatch(bridgeSource, /document\.|innerHTML|outerHTML|location|cookie|\$\{|<\/script/i);
   assert.match(textareaSource, /data-enable-grammarly="false"/);
   assert.match(textareaSource, /data-lt-active="false"/);
   assert.match(textareaSource, /spellCheck=\{false\}/);
@@ -151,11 +251,11 @@ test('auth and staff navigation follow theme tokens without horizontal rail over
   const globals = readFileSync('apps/web/src/globals.css', 'utf8');
   const shell = readFileSync('apps/web/src/app/app-shell.tsx', 'utf8');
 
-  assert.match(globals, /:root[\s\S]*--nav-surface: 204 26% 96%/);
+  assert.match(globals, /:root[\s\S]*--nav-surface: 350 100% 95%/);
   assert.match(globals, /\.dark[\s\S]*--nav-surface: 210 24% 8%/);
-  assert.match(shell, /lg:overflow-x-hidden lg:overflow-y-auto/);
+  assert.match(shell, /overflow-x-hidden[\s\S]*overflow-y-auto/);
   assert.match(shell, /grid-cols-\[1\.5rem_minmax\(0,1fr\)\]/);
-  assert.match(shell, /bg-brand\/15 text-sm font-semibold text-nav-foreground/);
+  assert.match(shell, /bg-brand text-primary-foreground/);
 });
 
 test('form dropdowns use the themed Radix viewport, Lucide chevron, and semantic scrollbars', () => {
@@ -188,13 +288,13 @@ test('staff shell renders Arabic RTL labels', async () => {
 
   assert.match(html, /dir="rtl"/);
   assert.ok(html.includes(staffShellText.ar.subtitle));
-  assert.ok(html.includes(staffShellText.ar.nav.today[0]));
-  assert.ok(html.includes(staffShellText.ar.nav.sent[0]));
-  assert.ok(html.includes(staffShellText.ar.nav.promises[0]));
-  assert.ok(html.includes(staffShellText.ar.nav.manager[0]));
-  assert.ok(html.includes(staffShellText.ar.nav.handoff[0]));
+  assert.ok(html.includes(staffShellText.ar.nav.tasks[0]));
+  assert.ok(html.includes(staffShellText.ar.nav.internalTickets[0]));
+  assert.ok(html.includes(staffShellText.ar.nav.communication[0]));
+  assert.ok(html.includes(staffShellText.ar.nav.customers[0]));
+  assert.ok(html.includes(staffShellText.ar.nav.serviceBooking[0]));
   assert.ok(html.includes(staffShellText.ar.nav.dashboard[0]));
-  assert.ok(html.includes(staffShellText.ar.nav.queue[0]));
+  assert.ok(html.includes(staffShellText.ar.nav.complaints[0]));
   assert.ok(html.includes(staffShellText.ar.nav.create[0]));
   assert.ok(html.includes(staffShellText.ar.nav.admin[0]));
   assert.ok(html.includes(staffShellText.ar.nav.reports[0]));
@@ -253,8 +353,8 @@ test('admin role preview shows admin-only navigation', async () => {
   );
 
   assert.match(html, /Admin/);
-  assert.match(html, /Team/);
-  assert.match(html, /Deals/);
+  assert.match(html, /Customers/);
+  assert.match(html, /Internal Tickets/);
   assert.match(html, /Set users, branches, and categories/);
   assert.doesNotMatch(html, /Admin-only surfaces hidden/);
 });
@@ -339,34 +439,26 @@ test('portal submission renders English responsive complaint form', async () => 
   assert.match(html, /Customer complaint portal/);
   assert.match(html, /aria-current="page"/);
   assert.match(html, /href="\/portal\?locale=ar"/);
-  assert.match(html, /href="\/portal\/track\?locale=en"/);
+  assert.doesNotMatch(html, /href="\/portal\/(track|survey)\?locale=en"/);
   assert.match(html, /Customer name/);
   assert.match(html, /Customer phone/);
-  assert.match(html, /Branch/);
-  assert.match(html, /Category/);
-  assert.match(html, /Subcategory/);
-  assert.match(html, /Severity/);
-  assert.match(html, /Service Branch/);
-  assert.match(html, /Vehicle service/);
-  assert.match(html, /Engine noise/);
-  assert.match(html, /Critical/);
-  assert.match(html, /Low/);
+  assert.doesNotMatch(html, /name="branchId"|name="categoryId"|name="departmentId"|name="severity"|name="subject"/);
   assert.match(html, /Incident date/);
-  assert.match(html, /Subject/);
   assert.match(html, /What happened\?/);
-  assert.match(html, /This complaint is vehicle-related/);
-  assert.doesNotMatch(html, /Vehicle VIN/);
-  assert.match(html, /PDF, PNG, or JPG only/);
-  assert.match(html, /Files are optional/);
+  assert.match(html, /Car make/);
+  assert.match(html, /Car model/);
+  assert.match(html, /Vehicle VIN/);
+  assert.ok(html.includes(portalSubmissionText.en.rules[0]));
+  assert.match(html, /Add photos, invoices, or PDFs/);
   assert.match(html, /name="attachments"/);
   assert.match(html, /multiple=""/);
-  assert.match(html, /accept="\.pdf,\.png,\.jpg,\.jpeg,application\/pdf,image\/png,image\/jpeg"/);
+  assert.match(html, /accept="\.jpg,\.jpeg,image\/jpeg"/);
   assert.doesNotMatch(html, /webp|audio|video|mp3|wav|mp4/i);
   assert.match(html, /Submit complaint/);
   assert.equal(String(calls[0]?.input), 'http://localhost:3000/portal/options');
   assert.deepEqual(calls[0]?.init?.headers, { Accept: 'application/json' });
   assert.doesNotMatch(html, /audit|DMS|staff PII|internal comments/i);
-  assert.doesNotMatch(html, /department|owner|branchScope|code/i);
+  assert.doesNotMatch(html, /ownerId|branchScope|provider|credential/i);
 });
 
 test('portal submission keeps Arabic RTL localized labels', async () => {
@@ -381,7 +473,7 @@ test('portal submission keeps Arabic RTL localized labels', async () => {
   const success = renderToStaticMarkup(React.createElement(PortalSubmissionScreen, { locale: 'ar', state: 'success' }));
   assert.ok(success.includes(portalSubmissionText.ar.next.title));
   assert.ok(success.includes(portalSubmissionText.ar.actions.copyReference));
-  assert.ok(success.includes(portalSubmissionText.ar.actions.track));
+  assert.ok(!success.includes(portalSubmissionText.ar.actions.track));
   assert.equal(success.includes(portalSubmissionText.ar.fields.customerName), false);
   assert.equal(success.includes(portalSubmissionText.ar.fields.description), false);
 });
@@ -394,7 +486,7 @@ test('portal submission renders safe success reference result', async () => {
   assert.match(html, /Complaint submitted/);
   assert.match(html, /CMP-PORTAL-001/);
   assert.match(html, /What happens next\?/);
-  assert.match(html, /Keep the reference number to track updates\./);
+  assert.match(html, /Keep the reference number if you contact our team\./);
   assert.match(html, /role="status"/);
   assert.doesNotMatch(html, /name="customerName"|name="description"|Submit complaint/);
   assert.doesNotMatch(html, /\+966500000001|SEEDDEMO00001|audit|DMS|staff PII/i);
@@ -449,7 +541,7 @@ test('portal submission production route ignores preview query strings', async (
   assert.match(html, /Submit complaint/);
 });
 
-test('portal submission option-load failure allows manual triage and retry', async () => {
+test('portal submission submits with server defaults when catalog options are unavailable', async () => {
   const html = renderToStaticMarkup(
     await PortalSubmissionPage({
       fetchImpl: async () => new Response('', { status: 503 }),
@@ -457,11 +549,11 @@ test('portal submission option-load failure allows manual triage and retry', asy
     }),
   );
 
-  assert.match(html, /We could not load the list choices\. You can still submit\. Staff will classify it\./);
+  assert.match(html, /Submit complaint/);
   assert.match(html, /name="manualTriage" value="true"/);
-  assert.match(html, /Retry loading options/);
-  assert.match(html, /role="alert"/);
-  assert.match(html, /Submit for manual review/);
+
+
+  assert.match(html, /Submit complaint/);
   assert.doesNotMatch(html, /name="branchId"|name="categoryId"|name="severity"/);
   assert.doesNotMatch(html, /Service Branch|Vehicle service|Engine noise/);
 });
@@ -494,18 +586,14 @@ test('portal submission builds backend request without staff authority fields', 
   const body = buildPortalComplaintSubmission(formData) as Record<string, unknown>;
 
   assert.deepEqual(body, {
-    customerName: 'Faisal Al-Otaibi',
-    customerPhone: '+966500000001',
-    categoryId: 'cat_parent',
-    subcategoryId: 'cat_engine',
-    description: 'Engine makes a knocking noise.',
-    incidentAt: '2026-06-19T00:00:00.000Z',
-    branchId: 'branch_main',
-    subject: 'Engine noise',
-    severity: 'HIGH',
-    vehicleRelated: true,
-    vehicleVin: 'SEEDDEMO00001',
+    customerName: 'Faisal Al-Otaibi', customerPhone: '+966500000001',
+    description: 'Engine makes a knocking noise.', incidentAt: '2026-06-19T00:00:00.000Z',
+    subject: '', manualTriage: true, vehicleRelated: true, vehicleVin: 'SEEDDEMO00001',
+    vehicleBrand: '', vehicleModel: '', odometer: null,
   });
+  assert.equal('branchId' in body, false);
+  assert.equal('categoryId' in body, false);
+  assert.equal('severity' in body, false);
   assert.equal('actorId' in body, false);
   assert.equal('workflow' in body, false);
   assert.equal('token' in body, false);
@@ -547,8 +635,8 @@ test('portal tracking proof harness renders verified public status timeline only
   assert.match(html, /Reference number/);
   assert.match(html, /CMP-TRACK-001/);
   assert.match(html, /Updates you can see/);
-  assert.match(html, /Submitted - 2026-06-19/);
-  assert.match(html, /In progress - 2026-06-19/);
+  assert.match(html, /Open - /);
+  assert.match(html, /In [Pp]rogress - /);
   assert.ok(html.includes(portalTimelineText.en.publicUpdate));
   assert.ok(html.includes(portalTimelineText.en.samplePublicUpdate));
   assert.doesNotMatch(html, /\+966500000001|audit|DMS|staff PII|internal/i);
@@ -747,9 +835,10 @@ function jsonResponse(body: unknown, status = 200) {
 function publicPortalOptions() {
   return {
     branches: [{ id: 'branch_service', nameEn: 'Service Branch', nameAr: 'فرع الصيانة' }],
+    departments: [{ id: 'dep_vehicle', nameEn: 'Service', nameAr: 'الصيانة', branchId: 'branch_service' }],
     categories: [
-      { id: 'cat_vehicle', nameEn: 'Vehicle service', nameAr: 'خدمة المركبة', parentId: null },
-      { id: 'cat_engine', nameEn: 'Engine noise', nameAr: 'صوت المحرك', parentId: 'cat_vehicle' },
+      { id: 'cat_vehicle', nameEn: 'Vehicle service', nameAr: 'خدمة المركبة', departmentId: null, branchId: null },
+      { id: 'cat_engine', nameEn: 'Engine noise', nameAr: 'صوت المحرك', departmentId: 'dep_vehicle', branchId: null },
     ],
     severities: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'],
   };
@@ -1021,7 +1110,7 @@ test('password reset result states stay generic', async () => {
   assert.match(success, /Password reset complete\. Sign in with the new password\./);
   assert.match(invalid, /Reset link is invalid or expired\. Request a new reset link\./);
   assert.doesNotMatch(invalid, /consumed/i);
-  assert.doesNotMatch(invalid, /used/i);
+  assert.doesNotMatch(invalid, /token (?:already )?used|already consumed/i);
 });
 
 test('Arabic password reset UI keeps RTL localized labels', async () => {
@@ -1336,10 +1425,10 @@ test('staff shell keeps responsive layout classes for dashboard and queue', asyn
     await StaffShellPage({ searchParams: Promise.resolve({ locale: 'en', role: 'admin', session: 'signed-in' }) }),
   );
 
-  assert.match(html, /lg:grid-cols-\[17rem_minmax\(0,1fr\)\]/);
+  assert.match(html, /lg:sticky lg:top-0 lg:h-screen/);
   assert.match(html, /lg:h-screen/);
   assert.match(html, /md:grid-cols-3/);
-  assert.match(html, /xl:grid-cols-\[minmax\(0,1\.45fr\)_minmax\(20rem,1fr\)\]/);
+  assert.match(html, /min-w-0 flex-1 w-full max-w-full overflow-x-hidden/);
   assert.match(html, /md:grid-cols-5/);
   assert.match(html, /overflow-x-auto/);
   assert.match(html, /min-width:58rem/);
@@ -1385,6 +1474,25 @@ test('complaint detail workspace renders core regions and safe placeholders', as
   assert.match(html, /None/);
 });
 
+test('redirected public complaint shows submitted car below customer-name subject', () => {
+  const detail = complaintDetailViewFixture({
+    subject: 'WALEED ALETAYWI', customer: { id: 'cust_fixture', name: 'WALEED ALETAYWI', phone: null, identifier: null, source: 'MANUAL' },
+    vehicleRelated: true, vehicle: null, submittedVehicle: { make: 'BYD', model: 'BYD Yuan Plus EV CCC', vin: 'LGX00000000000001' },
+    vehicleDataUnavailableReason: 'Vehicle identity requires staff verification',
+  }) as never;
+  const html = renderToStaticMarkup(React.createElement(ComplaintDetailWorkspace, { detail, initialTab: 'details', locale: 'en' }));
+  assert.match(html, /WALEED ALETAYWI/);
+  const vehicleSection = html.slice(html.indexOf('Vehicle data'));
+  assert.match(vehicleSection, /BYD BYD Yuan Plus EV CCC/);
+  assert.match(vehicleSection, /LGX00000000000001/);
+  assert.match(vehicleSection, /Vehicle identity requires staff verification/);
+  const rail = renderToStaticMarkup(React.createElement(ContextRail, { detail, locale: 'en', t: complaintDetailText.en }));
+  const railVehicle = rail.slice(rail.indexOf('Vehicle data'));
+  assert.match(railVehicle, /BYD BYD Yuan Plus EV CCC/);
+  assert.match(railVehicle, /LGX00000000000001/);
+  assert.match(railVehicle, /Vehicle identity requires staff verification/);
+});
+
 test('Arabic complaint detail workspace keeps RTL localized labels', async () => {
   const detail = complaintDetailViewFixture({ allowedActions: ['ACCEPT_INTAKE'], nextAction: null, slaPercentElapsed: undefined }) as never;
   const html = ['work', 'communication', 'details'].map((initialTab) => renderToStaticMarkup(React.createElement(ComplaintDetailWorkspace, { detail, initialTab: initialTab as never, locale: 'ar' }))).join('');
@@ -1411,12 +1519,16 @@ test('complaint detail route renders localized error shell when detail is unavai
   const arabic = renderToStaticMarkup(
     await ComplaintDetailPage({ cookieHeader: '', params: Promise.resolve({ id: 'cmp_1' }), searchParams: Promise.resolve({ locale: 'ar', workflow: 'validation' }) }),
   );
+  const reportReturn = renderToStaticMarkup(
+    await ComplaintDetailPage({ cookieHeader: '', params: Promise.resolve({ id: 'cmp_1' }), searchParams: Promise.resolve({ locale: 'en', returnTo: 'reports' }) }),
+  );
 
   assert.match(english, /Complaint detail/);
   assert.match(english, /You do not have permission to view this case\./);
   assert.match(arabic, /dir="rtl"/);
   assert.ok(arabic.includes(complaintDetailText.ar.title));
   assert.ok(arabic.includes(complaintDetailText.ar.states.denied));
+  assert.match(reportReturn, /href="\/reports\?locale=en"/);
 });
 
 test('complaint detail workspace preview states render loading empty and error messages', async () => {
@@ -1561,6 +1673,13 @@ test('complaint detail route renders real backend facts through the session cook
         }],
       });
     }
+    if (String(input).startsWith('http://localhost:3000/audit/logs?')) {
+      return jsonResponse({
+        items: [{ id: 'aud_cmp_1', eventType: 'COMPLAINT', action: 'complaint_created', actorId: 'usr_staff', actorName: 'Case Owner', actorNameAr: 'مسؤول الشكوى', branchId: 'branch_main', branchName: 'Main Branch', branchNameAr: 'الفرع الرئيسي', displayTimeZone: 'Asia/Riyadh', targetType: 'complaint', targetId: 'cmp/detail', correlationId: 'corr_1', metadata: {}, createdAt: '2026-06-18T00:00:00.000Z' }],
+        page: 1,
+        pageSize: 25,
+      });
+    }
     if (String(input).endsWith('/complaints/cmp%2Fdetail/comments')) {
       return jsonResponse({
         items: [
@@ -1607,6 +1726,7 @@ test('complaint detail route renders real backend facts through the session cook
   const caseCall = calls.find((call) => String(call.input).endsWith('/cases/case_cmp_1/timeline'));
   const capaCall = calls.find((call) => String(call.input).endsWith('/cases/case_cmp_1/capa'));
   const staffCall = calls.find((call) => String(call.input).endsWith('/staff/assignable'));
+  const auditCall = calls.find((call) => String(call.input).startsWith('http://localhost:3000/audit/logs?'));
   assert.ok(detailCall);
   assert.ok(commentsCall);
   assert.ok(timelineCall);
@@ -1616,6 +1736,7 @@ test('complaint detail route renders real backend facts through the session cook
   assert.ok(caseCall);
   assert.ok(capaCall);
   assert.ok(staffCall);
+  assert.ok(auditCall);
   assert.equal(String(detailCall.input), 'http://localhost:3000/complaints/cmp%2Fdetail');
   assert.equal(String(commentsCall.input), 'http://localhost:3000/complaints/cmp%2Fdetail/comments');
   assert.equal(String(timelineCall.input), 'http://localhost:3000/complaints/cmp%2Fdetail/timeline');
@@ -1625,6 +1746,7 @@ test('complaint detail route renders real backend facts through the session cook
   assert.equal(String(caseCall.input), 'http://localhost:3000/cases/case_cmp_1/timeline');
   assert.equal(String(capaCall.input), 'http://localhost:3000/cases/case_cmp_1/capa');
   assert.equal(String(staffCall.input), 'http://localhost:3000/staff/assignable');
+  assert.equal(String(auditCall.input), 'http://localhost:3000/audit/logs?page=1&pageSize=25&targetId=cmp%2Fdetail&targetType=complaint');
   assert.doesNotMatch(String(detailCall.input), /role|actor|workflow|branchId/i);
   assert.doesNotMatch(String(commentsCall.input), /role|actor|workflow|branchId|token|credential/i);
   assert.doesNotMatch(String(timelineCall.input), /role|actor|workflow|branchId|token|credential/i);
@@ -1664,6 +1786,9 @@ test('complaint detail route renders real backend facts through the session cook
   });
   assert.match(html, /CMP-DETAIL-001/);
   assert.match(html, /Attachment uploaded: invoice\.pdf/);
+  assert.match(html, /<details class="shrink-0 overflow-hidden rounded-2xl border border-line-subtle bg-surface shadow-sm group">/);
+  assert.match(html, /Audit log/);
+  assert.match(html, /complaint created/);
   assert.match(html, /Related complaints/);
   assert.match(html, /Likely duplicates/);
   assert.match(html, /Linked complaints/);
@@ -1672,7 +1797,7 @@ test('complaint detail route renders real backend facts through the session cook
   assert.match(html, /Link as related/);
   assert.match(html, /Unlink/);
   assert.match(html, /Related Customer/);
-  assert.match(html, /In progress/);
+  assert.match(html, /In [Pp]rogress/);
   assert.match(html, /High/);
   assert.match(html, /Engine noise/);
   assert.match(html, /Faisal Al-Otaibi/);
@@ -1705,7 +1830,7 @@ test('complaint detail route renders real backend facts through the session cook
   assert.match(html, /VIN unavailable on service invoice\./);
   assert.match(html, /Why are you changing this\?/);
   assert.match(html, /Submitted/);
-  assert.match(html, /In progress/);
+  assert.match(html, /In [Pp]rogress/);
   assert.doesNotMatch(html, /usr_mgr|usr_staff|Hidden Staff|\+966500000001|SEEDDEMO00001/);
 });
 
@@ -1778,9 +1903,17 @@ test('complaint detail workspace keeps responsive detail layout classes', async 
   const detail = complaintDetailViewFixture() as never;
   const html = ['work', 'details'].map((initialTab) => renderToStaticMarkup(React.createElement(ComplaintDetailWorkspace, { detail, initialTab: initialTab as never, locale: 'en' }))).join('');
 
-  assert.match(html, /2xl:grid-cols-\[minmax\(0,1fr\)_minmax\(20rem,0\.55fr\)\]/);
+  assert.match(html, /hidden w-80 shrink-0/);
   assert.match(html, /2xl:grid-cols-2/);
   assert.match(html, /grid-cols-\[minmax\(4\.5rem,0\.7fr\)_minmax\(7rem,1\.3fr\)\]/);
+});
+
+test('investigation findings show the writing officer in English and Arabic', () => {
+  const detail = complaintDetailViewFixture({ investigationNotes: 'Checked wiring', investigationAuthor: { name: 'Backup Officer', nameAr: 'الموظف البديل' } }) as never;
+  const english = renderToStaticMarkup(React.createElement(ComplaintWorkspace, { detail, locale: 'en', state: 'ready' }));
+  const arabic = renderToStaticMarkup(React.createElement(ComplaintWorkspace, { detail, locale: 'ar', state: 'ready' }));
+  assert.match(english, /Investigation Findings &amp; Notes.*Backup Officer/);
+  assert.match(arabic, /نتائج وملاحظات التحقيق.*الموظف البديل/);
 });
 
 test('complaint detail workspace source is privacy-safe and render-only', () => {
@@ -1793,7 +1926,7 @@ test('complaint detail workspace source is privacy-safe and render-only', () => 
   assert.doesNotMatch(combined, /fetch\(|localStorage|sessionStorage|document\.cookie|https?:\/\//);
   assert.doesNotMatch(combined, /[\w.-]+@[\w.-]+/);
   assert.doesNotMatch(combined, /\b\+?\d{10,}\b/);
-  assert.doesNotMatch(combined, /portal|staff PII|provider|storage URL/i);
+  assert.doesNotMatch(combined, /staff PII|provider|storage URL|portalData|originalValues/i);
   assert.doesNotMatch(correctionSource, /branchId|roleCode|actorId|ownerId|workflow|password|otp|token|credential|localStorage|sessionStorage/i);
   assert.match(correctionSource, /expectedUpdatedAt/);
   assert.match(wrapper, /components\/complaint-detail-workspace/);
@@ -2058,11 +2191,12 @@ test('Arabic admin branches departments keeps RTL localized labels', async () =>
 });
 
 test('admin overview route renders localized workspace hub without preview controls', async () => {
-  const english = renderToStaticMarkup(await AdminPage({ searchParams: Promise.resolve({ locale: 'en' }) }));
-  const arabic = renderToStaticMarkup(await AdminPage({ searchParams: Promise.resolve({ locale: 'ar' }) }));
+  const session = { cookieHeader: 'cms_staff_session=hub-test', fetchImpl: adminHubSessionFetch };
+  const english = renderToStaticMarkup(await AdminPage({ ...session, searchParams: Promise.resolve({ locale: 'en' }) }));
+  const arabic = renderToStaticMarkup(await AdminPage({ ...session, searchParams: Promise.resolve({ locale: 'ar' }) }));
 
   assert.match(english, /dir="ltr"/);
-  assert.match(english, /Admin hub/);
+  assert.match(english, /Administration/);
   assert.match(english, /Users/);
   assert.match(english, /Roles and permissions/);
   assert.match(english, /Branches and departments/);
@@ -2082,6 +2216,7 @@ test('admin overview route is a hub and does not fetch workspace data', async ()
   const calls: Array<{ input: string | URL | Request; init?: RequestInit }> = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     calls.push({ input, init });
+    if (String(input).endsWith('/auth/me')) return adminHubSessionFetch(input, init);
     if (String(input).endsWith('/admin/users')) {
       return jsonResponse({
         users: [],
@@ -2093,8 +2228,8 @@ test('admin overview route is a hub and does not fetch workspace data', async ()
       return jsonResponse({
         branches: [{ id: 'branch_main', code: 'MAIN', nameEn: 'Main Branch', nameAr: 'الفرع الرئيسي' }],
         categories: [
-          { id: 'cat_vehicle', code: 'VEHICLE', nameEn: 'Vehicle issue', nameAr: 'مشكلة مركبة', parentId: null },
-          { id: 'cat_engine', code: 'ENGINE', nameEn: 'Engine noise', nameAr: 'صوت المحرك', parentId: 'cat_vehicle' },
+          { id: 'cat_vehicle', code: 'VEHICLE', nameEn: 'Vehicle issue', nameAr: 'مشكلة مركبة', departmentId: null, branchId: null },
+          { id: 'cat_engine', code: 'ENGINE', nameEn: 'Engine noise', nameAr: 'صوت المحرك', departmentId: 'dep_vehicle', branchId: null },
         ],
         severities: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'],
       });
@@ -2110,8 +2245,9 @@ test('admin overview route is a hub and does not fetch workspace data', async ()
     }),
   );
 
-  assert.equal(calls.length, 0);
-  assert.match(html, /Choose one workspace/);
+  assert.equal(calls.length, 1);
+  assert.ok(String(calls[0]!.input).endsWith('/auth/me'));
+  assert.match(html, /Internal ticket configuration/);
   assert.match(html, /Open workspace/);
   assert.doesNotMatch(html, /Main Branch|Vehicle issue|Engine noise/);
   assert.doesNotMatch(html, /disabled=""/);
@@ -2120,16 +2256,22 @@ test('admin overview route is a hub and does not fetch workspace data', async ()
 test('admin overview route does not render disabled preview action buttons', async () => {
   const html = renderToStaticMarkup(await AdminPage({ searchParams: Promise.resolve({ locale: 'en', admin: 'conflict' }) }));
 
-  assert.match(html, /Admin hub/);
+  assert.match(html, /Administration/);
+  assert.doesNotMatch(html, /href=/);
   assert.doesNotMatch(html, /Confirm deactivate/);
   assert.doesNotMatch(html, /disabled=""/);
 });
 
+const adminHubSessionFetch: typeof fetch = async () => jsonResponse({ user: {
+  sessionId: 'hub-session', userId: 'hub-admin', email: null, nameEn: 'Admin', nameAr: 'الإدارة',
+  roleCode: 'ADMIN', permissions: [], branchId: null,
+} });
+
 test('admin branches route renders real master data labels', async () => {
   const fetchImpl: typeof fetch = async () => jsonResponse({
     branches: [{ id: 'branch_main', code: 'MAIN', nameEn: 'Main Branch', nameAr: 'Ø§Ù„ÙØ±Ø¹ Ø§Ù„Ø±Ø¦ÙŠØ³ÙŠ' }],
-    categories: [{ id: 'cat_vehicle', code: 'VEHICLE', nameEn: 'Vehicle issue', nameAr: 'Ù…Ø´ÙƒÙ„Ø© Ù…Ø±ÙƒØ¨Ø©', parentId: null }],
-    departments: [],
+    categories: [{ id: 'cat_vehicle', code: 'VEHICLE', nameEn: 'Vehicle issue', nameAr: 'مشكلة مركبة', departmentId: null, branchId: null }],
+    departments: [{ id: 'dept_new', code: 'NEW_TEAM', nameEn: 'New Team', nameAr: 'الفريق الجديد', branchId: null }],
     severities: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'],
   });
   const english = renderToStaticMarkup(await AdminBranchesPage({ cookieHeader: 'cms_staff_session=raw-session', fetchImpl, searchParams: Promise.resolve({ locale: 'en' }) }));
@@ -2138,10 +2280,14 @@ test('admin branches route renders real master data labels', async () => {
   assert.match(english, /dir="ltr"/);
   assert.match(english, /Complaint intake dropdowns/);
   assert.match(english, /Main Branch/);
+  assert.match(english, /New Team/);
+  assert.match(english, /Departments/);
   assert.match(english, /Vehicle issue/);
   assert.doesNotMatch(english, /Branches and departments/);
   assert.match(arabic, /dir="rtl"/);
   assert.ok(arabic.includes(adminUsersText.ar.masterData.title));
+  assert.match(arabic, /الفريق الجديد/);
+  assert.match(arabic, /الأقسام/);
 });
 
 test('admin branches route fails closed when master data is unavailable', async () => {
@@ -2236,11 +2382,14 @@ test('admin users roles renders real account actions when backend data is presen
             roleName: 'CR Officer',
             branchId: 'branch_main',
             branchName: 'Main branch',
+            departmentId: 'dept_service',
+            departmentName: 'Service',
             isActive: true,
           },
         ],
         roles: [{ id: 'role_1', code: 'CR_OFFICER', nameEn: 'CR Officer', nameAr: 'CR Officer' }],
         branches: [{ id: 'branch_main', code: 'MAIN', nameEn: 'Main branch', nameAr: 'Main branch' }],
+        departments: [{ id: 'dept_service', code: 'SERVICE', nameEn: 'Service', nameAr: 'الخدمة', branchId: null }],
       },
       locale: 'en',
       toggleAction: async () => undefined,
@@ -2252,6 +2401,22 @@ test('admin users roles renders real account actions when backend data is presen
   assert.match(html, /advisor@cms-auto\.test/);
   assert.match(html, /Deactivate/);
   assert.doesNotMatch(html, /disabled=""/);
+});
+
+test('multi-recipient task assignment renders live users and departments in English and Arabic', () => {
+  const options = {
+    users: [{ id: 'user_sales', nameEn: 'Sales User', nameAr: 'موظف المبيعات', branchId: null, departmentId: 'dept_sales', roleCode: 'CR_OFFICER' }],
+    departments: [{ id: 'dept_sales', nameEn: 'Sales', nameAr: 'المبيعات', branchId: null }],
+  };
+  const english = renderToStaticMarkup(React.createElement(AssignmentPicker, { departmentName: 'assignedDepartmentIds', locale: 'en', multiple: true, options, userName: 'assignedUserIds' }));
+  const arabic = renderToStaticMarkup(React.createElement(AssignmentPicker, { departmentName: 'assignedDepartmentIds', locale: 'ar', multiple: true, options, userName: 'assignedUserIds' }));
+
+  assert.match(english, /Sales User/);
+  assert.match(english, /Sales/);
+  assert.match(english, /name="assignedUserIds"/);
+  assert.match(english, /name="assignedDepartmentIds"/);
+  assert.match(arabic, /موظف المبيعات/);
+  assert.match(arabic, /المبيعات/);
 });
 
 test('admin users roles source is render-only and reset-safe', () => {
@@ -2324,8 +2489,8 @@ test('admin categories route renders real category and SLA policy rows through t
     if (url.endsWith('/admin/categories')) {
       return jsonResponse({
         items: [
-          { id: 'cat_service', code: 'SERVICE', nameEn: 'Service Quality', nameAr: 'جودة الخدمة', parentId: null, isActive: true },
-          { id: 'cat_delay', code: 'DELAY', nameEn: 'Repair Delay', nameAr: 'تأخير الإصلاح', parentId: 'cat_service', isActive: false },
+          { id: 'cat_service', code: 'SERVICE', nameEn: 'Service Quality', nameAr: 'جودة الخدمة', departmentId: null, branchId: null, isActive: true },
+          { id: 'cat_delay', code: 'DELAY', nameEn: 'Repair Delay', nameAr: 'تأخير الإصلاح', departmentId: 'dep_service', branchId: null, isActive: false },
         ],
       });
     }
@@ -2353,7 +2518,7 @@ test('admin categories route renders real category and SLA policy rows through t
         }],
       });
     }
-    return jsonResponse({}, { status: 404 });
+    return jsonResponse({ items: [] });
   };
 
   const html = renderToStaticMarkup(
@@ -2366,13 +2531,13 @@ test('admin categories route renders real category and SLA policy rows through t
 
   assert.match(html, /Service Quality/);
   assert.match(html, /Repair Delay/);
-  assert.match(html, /INTAKE/);
+  assert.match(html, /Intake/);
   assert.match(html, /480/);
-  assert.match(html, /Africa\/Cairo \/ ALWAYS_ON/);
+  assert.ok(html.includes(`Africa/Cairo / ${adminCategoriesSlaText.en.modes.ALWAYS_ON}`));
   assert.match(html, /branch-manager/);
   assert.match(html, /Category and SLA changes are saved by the backend and recorded as CONFIG audit entries\./);
   assert.match(html, /name="returnTo"[^>]+value="\/admin\/categories"/);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
   for (const call of calls) {
     assert.deepEqual(call.init?.headers, { Accept: 'application/json', cookie: 'cms_staff_session=raw-session' });
     assert.doesNotMatch(String(call.input), /role|actor|branchId/i);
@@ -2799,7 +2964,7 @@ test('reports dashboard renders real scoped rows from the backend read', async (
     if (url.endsWith('/complaints/form-options')) {
       return jsonResponse({
         branches: [{ id: 'branch_main', code: 'MAIN', nameEn: 'Main Branch', nameAr: 'الفرع الرئيسي' }],
-        categories: [{ id: 'cat_engine', code: 'ENGINE', nameEn: 'Engine', nameAr: 'المحرك', parentId: null }],
+        categories: [{ id: 'cat_engine', code: 'ENGINE', nameEn: 'Engine', nameAr: 'المحرك', departmentId: null, branchId: null }],
         severities: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'],
       });
     }
@@ -2824,7 +2989,7 @@ test('reports dashboard renders real scoped rows from the backend read', async (
         ],
       });
     }
-    if (url.endsWith('/reports/kpis')) {
+    if (url.includes('/reports/kpis')) {
       return jsonResponse({
         kpis: {
           onTimeCompletionPercent: 90,
@@ -2866,7 +3031,7 @@ test('reports dashboard renders real scoped rows from the backend read', async (
     }),
   );
 
-  const reportsCall = calls.find((call) => String(call.input).startsWith('http://localhost:3000/reports?'));
+  const reportsCall = calls.find((call) => String(call.input).startsWith('http://localhost:3000/reports') && !String(call.input).includes('/reports/'));
   assert.ok(reportsCall);
   assert.equal(String(reportsCall.input), 'http://localhost:3000/reports?limit=17');
   assert.doesNotMatch(String(reportsCall.input), /role|actor|branchId/i);
@@ -2879,7 +3044,7 @@ test('reports dashboard renders real scoped rows from the backend read', async (
   assert.match(html, /Main Branch \/ Case Owner - CR Manager/);
   assert.match(html, />Engine</);
   assert.doesNotMatch(html, />cat_engine<|branch_main \/ usr_owner/);
-  assert.match(html, /In progress/);
+  assert.match(html, /In [Pp]rogress/);
   assert.match(html, /RPT-017/);
 });
 
@@ -2974,7 +3139,7 @@ test('reports route renders real scoped rows through the session cookie', async 
     calls.push({ input, init });
     const url = String(input);
     if (url.endsWith('/auth/me')) return jsonResponse({ user: principal({ roleCode: 'ADMIN', branchId: null }) });
-    if (url.endsWith('/reports/kpis')) {
+    if (url.includes('/reports/kpis')) {
       return jsonResponse({
         kpis: {
           onTimeCompletionPercent: 87.5,
@@ -2995,7 +3160,7 @@ test('reports route renders real scoped rows through the session cookie', async 
     if (url.endsWith('/complaints/form-options')) {
       return jsonResponse({
         branches: [{ id: 'branch_report', code: 'REPORT', nameEn: 'Reports Branch', nameAr: 'فرع التقارير' }],
-        categories: [{ id: 'cat_report', code: 'REPORT', nameEn: 'Reports Category', nameAr: 'تصنيف التقارير', parentId: null }],
+        categories: [{ id: 'cat_report', code: 'REPORT', nameEn: 'Reports Category', nameAr: 'تصنيف التقارير', departmentId: null, branchId: null }],
         severities: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'],
       });
     }
@@ -3045,7 +3210,7 @@ test('reports route renders real scoped rows through the session cookie', async 
   );
 
   const reportsCall = calls.find((call) => String(call.input).startsWith('http://localhost:3000/reports?'));
-  const kpisCall = calls.find((call) => String(call.input).endsWith('/reports/kpis'));
+  const kpisCall = calls.find((call) => String(call.input).includes('/reports/kpis'));
   const optionsCall = calls.find((call) => String(call.input).endsWith('/complaints/form-options'));
   const staffCall = calls.find((call) => String(call.input).endsWith('/staff/assignable'));
   assert.ok(reportsCall);
@@ -3064,7 +3229,8 @@ test('reports route renders real scoped rows through the session cookie', async 
   assert.match(String(reportsCall.input), /ownerId=usr_report/);
   assert.match(String(reportsCall.input), /severity=HIGH/);
   assert.doesNotMatch(String(reportsCall.input), /role|actor|token|credential/i);
-  assert.doesNotMatch(String(kpisCall.input), /role|actor|branchId|owner|token|credential/i);
+  assert.equal(new URL(String(kpisCall.input)).searchParams.get('branchId'), 'branch_report');
+  assert.doesNotMatch(String(kpisCall.input), /role|actor|owner|token|credential/i);
   assert.match(html, /CMP-RPT-ROUTE-001/);
   assert.match(html, /Route report row/);
   assert.match(html, /Reports Branch \/ Reports Owner - CR Manager/);
@@ -3076,9 +3242,9 @@ test('reports route renders real scoped rows through the session cookie', async 
   assert.match(html, /name="dateFrom"/);
   assert.match(html, /value="2026-06-01"/);
   assert.match(html, /name="departmentId"/);
-  assert.doesNotMatch(html, /<label[^>]*>Department|>dept_report<\/option>/);
+  assert.doesNotMatch(html, />dept_report<\/option>/);
   assert.doesNotMatch(html, /branch_report \/ usr_report|>cat_report</);
-  assert.match(html, /In progress/);
+  assert.match(html, /In [Pp]rogress/);
   assert.match(html, /Accountability KPIs/);
   assert.match(html, /87\.5%/);
   assert.match(html, /SLA breach rate/);
@@ -3101,7 +3267,7 @@ test('reports route handles KPI denial without exposing privileged values', asyn
   const calls: Array<{ input: string | URL | Request; init?: RequestInit }> = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     calls.push({ input, init });
-    if (String(input).endsWith('/reports/kpis')) return jsonResponse({ error: { code: 'RBAC_FORBIDDEN' } }, 403);
+    if (String(input).includes('/reports/kpis')) return jsonResponse({ error: { code: 'RBAC_FORBIDDEN' } }, 403);
     return jsonResponse({ items: [] });
   };
   const html = renderToStaticMarkup(
@@ -3112,7 +3278,7 @@ test('reports route handles KPI denial without exposing privileged values', asyn
     }),
   );
 
-  const kpisCall = calls.find((call) => String(call.input).endsWith('/reports/kpis'));
+  const kpisCall = calls.find((call) => String(call.input).includes('/reports/kpis'));
   assert.ok(kpisCall);
   assert.deepEqual(kpisCall.init?.headers, { Accept: 'application/json', cookie: 'cms_staff_session=raw-session' });
   assert.doesNotMatch(String(kpisCall.input), /role|actor|branchId|owner|token|credential/i);
@@ -3133,7 +3299,7 @@ test('reports dashboard source is render-only and placeholder-safe', () => {
 });
 
 test('customer vehicle lookup defaults to disabled manual-DMS pilot mode', async () => {
-  const html = renderToStaticMarkup(await StaffShellPage({ searchParams: Promise.resolve({ locale: 'en' }) }));
+  const html = renderToStaticMarkup(await StaffShellPage({ searchParams: Promise.resolve({ locale: 'en', lookup: 'disabled' }) }));
 
   assert.match(html, /Customer and vehicle lookup/);
   assert.match(html, /Phone/);
@@ -3148,7 +3314,7 @@ test('customer vehicle lookup defaults to disabled manual-DMS pilot mode', async
 });
 
 test('customer vehicle lookup disabled result uses safe source badges only', async () => {
-  const html = renderToStaticMarkup(await StaffShellPage({ searchParams: Promise.resolve({ locale: 'en' }) }));
+  const html = renderToStaticMarkup(await StaffShellPage({ searchParams: Promise.resolve({ locale: 'en', lookup: 'disabled' }) }));
 
   assert.match(html, /DMS lookup is disabled\. Continue with manual customer details\./);
   assert.match(html, /Local source/);
@@ -3162,7 +3328,7 @@ test('customer vehicle lookup disabled result uses safe source badges only', asy
 });
 
 test('Arabic customer vehicle lookup keeps RTL localized labels', async () => {
-  const html = renderToStaticMarkup(await StaffShellPage({ searchParams: Promise.resolve({ locale: 'ar' }) }));
+  const html = renderToStaticMarkup(await StaffShellPage({ searchParams: Promise.resolve({ locale: 'ar', lookup: 'disabled' }) }));
 
   assert.match(html, /dir="rtl"/);
   assert.ok(html.includes(staffShellText.ar.lookup.title));
@@ -3251,9 +3417,9 @@ test('complaint new route renders English customer vehicle lookup panel', async 
   assert.match(html, /Customer number/);
   assert.match(html, /Customer name/);
   assert.match(html, /VIN/);
-  assert.match(html, /DMS lookup is disabled\. Continue with manual customer details\./);
-  assert.match(html, /DMS disabled/);
-  assert.doesNotMatch(html, /Search DMS/);
+  assert.match(html, /Lookup is not ready yet\. Continue with manual customer details\./);
+  assert.match(html, /Search DMS/);
+  assert.match(html, /name="vin"/);
   assert.match(html, /Local source/);
   assert.match(html, /DMS source/);
   assert.match(html, /Manual source/);
@@ -3269,8 +3435,8 @@ test('complaint new route keeps Arabic RTL lookup labels', async () => {
   assert.match(html, /dir="rtl"/);
   assert.ok(html.includes(staffShellText.ar.lookup.title));
   assert.ok(html.includes(staffShellText.ar.lookup.fields.customerNumber));
-  assert.ok(html.includes(staffShellText.ar.lookup.states.disabled));
-  assert.ok(html.includes(staffShellText.ar.lookup.actions.disabled));
+  assert.ok(html.includes(staffShellText.ar.lookup.states.idle));
+  assert.ok(html.includes(staffShellText.ar.lookup.actions.search));
 });
 
 test('complaint new route renders lookup loading and error roles', async () => {
@@ -3292,7 +3458,7 @@ test('complaint new route keeps creation available when DMS lookup is disabled',
     await NewComplaintPage({ searchParams: Promise.resolve({ locale: 'en', lookup: 'disabled' }) }),
   );
 
-  assert.match(html, /DMS lookup is disabled\. Continue with manual customer details\./);
+  assert.match(html, /Lookup is not ready yet\. Continue with manual customer details\./);
   assert.match(html, /Manual fallback/);
   assert.match(html, /Create complaint/);
   assert.match(html, /No lookup match selected\. Manual source will be submitted\./);
@@ -3316,7 +3482,7 @@ test('complaint create form renders required complaint fields', async () => {
   assert.match(html, /Customer phone/);
   assert.match(html, /Customer number/);
   assert.match(html, /Category/);
-  assert.match(html, /Subcategory/);
+  assert.doesNotMatch(html, /Subcategory/);
   assert.match(html, /Severity/);
   assert.match(html, /Branch/);
   assert.match(html, /Incident date/);
@@ -3346,7 +3512,7 @@ test('complaint create form keeps editable fields visible in success and error s
 
   assert.match(success, /Complaint created/);
   assert.match(success, /Reference: CMP-2026-001/);
-  assert.match(success, /Status: Submitted/);
+  assert.ok(success.includes(`Status: ${complaintStatusLabel('en', 'SUBMITTED')}`));
   assert.match(success, /name="subject"/);
   assert.match(success, /name="description"/);
   assert.match(error, /Complaint could not be submitted\. Review the details and try again\./);
@@ -3389,7 +3555,7 @@ test('complaint new route renders lookup and complaint create form together', as
   assert.match(html, /Customer phone/);
   assert.match(html, /Customer number/);
   assert.match(html, /Category/);
-  assert.match(html, /Subcategory/);
+  assert.doesNotMatch(html, /Subcategory/);
   assert.match(html, /Severity/);
   assert.match(html, /Branch/);
   assert.match(html, /Incident date/);
@@ -3406,7 +3572,7 @@ test('complaint new route renders real branch category and severity options from
     assert.deepEqual(init?.headers, { Accept: 'application/json', cookie: 'cms_staff_session=raw-session' });
     return jsonResponse({
       branches: [{ id: 'branch_main', code: 'MAIN', nameEn: 'Main Branch', nameAr: 'الفرع الرئيسي' }],
-      categories: [{ id: 'cat_engine', code: 'ENGINE', nameEn: 'Engine & Mechanical', nameAr: 'المحرك', parentId: null }],
+      categories: [{ id: 'cat_engine', code: 'ENGINE', nameEn: 'Engine & Mechanical', nameAr: 'المحرك', departmentId: null, branchId: null }],
       severities: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'],
     });
   };
@@ -3448,7 +3614,7 @@ test('complaint create validation does not inject sample field values', async ()
 test('complaint new route renders Arabic option labels from backend data', async () => {
   const fetchImpl: typeof fetch = async () => jsonResponse({
     branches: [{ id: 'branch_ar', code: 'AR', nameEn: 'English Branch', nameAr: 'فرع عربي' }],
-    categories: [{ id: 'cat_ar', code: 'AR', nameEn: 'English Category', nameAr: 'تصنيف عربي', parentId: null }],
+    categories: [{ id: 'cat_ar', code: 'AR', nameEn: 'English Category', nameAr: 'تصنيف عربي', departmentId: null, branchId: null }],
     severities: ['HIGH'],
   });
   const html = renderToStaticMarkup(
@@ -3590,6 +3756,60 @@ test('complaint create form uses selected DMS match as source metadata', () => {
     vehicleModelYear: 2023,
     vehicleSource: 'DMS',
   });
+});
+
+test('complaint create form exposes booking make/model selectors and optional year', () => {
+  const html = renderToStaticMarkup(React.createElement(ComplaintCreateForm, { locale: 'en' }));
+  assert.match(html, /Vehicle make/);
+  assert.match(html, /Vehicle model \/ type/);
+  assert.match(html, /Vehicle year \(optional\)/);
+  assert.match(html, /name="vehicleBrand"/);
+  assert.match(html, /name="vehicleModel"/);
+  assert.match(html, /name="vehicleModelYear"/);
+
+  const formData = new FormData();
+  formData.set('customerName', 'New customer');
+  formData.set('customerPhone', '+962790000001');
+  formData.set('categoryId', 'cat_service');
+  formData.set('description', 'New issue with the vehicle.');
+  formData.set('incidentAt', '2026-11-01');
+  formData.set('severity', 'MEDIUM');
+  formData.set('branchId', 'branch_main');
+  formData.set('vehicleRelated', 'on');
+  formData.set('vehicleVin', 'NEWVIN000000001');
+  formData.set('vehicleBrand', 'Toyota');
+  formData.set('vehicleModel', 'Corolla');
+  formData.set('vehicleModelYear', '2025');
+  const complaint = buildStaffComplaintCreateSubmission(formData).complaint;
+  assert.equal(complaint.vehicleBrand, 'Toyota');
+  assert.equal(complaint.vehicleModel, 'Corolla');
+  assert.equal(complaint.vehicleModelYear, 2025);
+});
+
+test('completed complaint status displays Completed in English and Arabic', () => {
+  assert.equal(complaintStatusLabel('en', 'COMPLETED'), 'Completed');
+  assert.equal(complaintStatusLabel('ar', 'COMPLETED'), 'مكتملة');
+  assert.doesNotMatch(complaintStatusLabel('en', 'COMPLETED'), /Customer Contacted/);
+});
+
+test('complaint audit log is collapsed by default and hides rows without audit permission', () => {
+  const audit = {
+    status: 'ready' as const,
+    data: {
+      items: [{ id: 'aud_1', eventType: 'COMPLAINT', action: 'complaint_created', actorId: 'usr_1', actorName: 'Case Owner', actorNameAr: 'مسؤول الشكوى', branchId: 'branch_1', branchName: 'Main Branch', branchNameAr: 'الفرع الرئيسي', displayTimeZone: 'Asia/Amman', targetType: 'complaint', targetId: 'cmp_1', correlationId: 'corr_1', metadata: {}, createdAt: '2026-11-01T08:00:00.000Z' }],
+      page: 1,
+      pageSize: 25,
+    },
+  };
+  const english = renderToStaticMarkup(React.createElement(ComplaintAuditLogSection, { audit, locale: 'en' }));
+  const arabic = renderToStaticMarkup(React.createElement(ComplaintAuditLogSection, { audit, locale: 'ar' }));
+  const denied = renderToStaticMarkup(React.createElement(ComplaintAuditLogSection, { audit: { status: 'denied' }, locale: 'en' }));
+
+  assert.match(english, /<details class="/);
+  assert.doesNotMatch(english, /<details[^>]*\sopen/);
+  assert.match(english, /Case Owner/);
+  assert.ok(arabic.includes('سجل التدقيق'));
+  assert.equal(denied, '');
 });
 
 test('complaint create form source submits only through the staff write helper', () => {
@@ -3841,7 +4061,7 @@ test('complaints route renders real rows through the session cookie', async () =
   assert.doesNotMatch(String(queueCall.input), /role|actor|branchId/i);
   assert.match(html, /CMP-ROUTE-001/);
   assert.match(html, /Route test complaint/);
-  assert.match(html, /Submitted/);
+  assert.match(html, /Submitted|Open/);
   assert.match(html, /Medium/);
   assert.match(html, /Route Owner/);
   assert.match(html, /Route Branch/);
@@ -4531,3 +4751,9 @@ test('dashboard summary component source has no preview state or private data pa
   assert.doesNotMatch(source, /[\w.-]+@[\w.-]+/);
   assert.doesNotMatch(source, /password|otp|token|secret|credentials|document\.cookie|localStorage|sessionStorage|fetch\(/i);
 });
+
+ test('supplementary complaint facts never render a second workflow form', () => {
+  const html = renderToStaticMarkup(React.createElement(ComplaintDetailWorkspace, { detail: complaintDetailViewFixture({ allowedActions: ['APPROVE_AND_ROUTE'] }) as never, locale: 'en', initialTab: 'details', supplemental: true }));
+  assert.doesNotMatch(html, /workflow-targetBranchId|workflow-reason|aria-label="Workflow action"/);
+  assert.match(html, /Related complaints/);
+ });

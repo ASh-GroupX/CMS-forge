@@ -28,13 +28,40 @@ type SubmitState = ComplaintWorkflowFixtureState | undefined;
 // field matrix and i18n instead of drifting a second copy of the workflow rules.
 export type TransitionField = Exclude<keyof StaffComplaintTransitionRequest, 'status' | 'action'>;
 
-const previewActions: ComplaintTransitionAction[] = ['ACCEPT_INTAKE', 'APPROVE_AND_ROUTE', 'SEND_BACK', 'ASSIGN_INVESTIGATION', 'ADD_INVESTIGATION_UPDATE', 'RESOLVE', 'CLOSE', 'REJECT_AS_INVALID', 'REOPEN'];
-const transitionFields: TransitionField[] = ['reason', 'targetBranchId', 'targetDepartmentId', 'ownerId', 'resolutionType', 'resolutionSummary', 'customerCommunicationStatus', 'vehicleDataUnavailableReason'];
+const previewActions: ComplaintTransitionAction[] = ['ACCEPT_INTAKE', 'APPROVE_AND_ROUTE', 'SEND_BACK', 'ASSIGN_INVESTIGATION', 'ADD_INVESTIGATION_UPDATE', 'RESOLVE', 'COMPLETE', 'CLOSE', 'REJECT_AS_INVALID', 'REOPEN'];
+const transitionFields: TransitionField[] = ['reason', 'targetBranchId', 'targetDepartmentId', 'ownerId', 'resolutionType', 'resolutionSummary', 'customerCommunicationStatus', 'vehicleDataUnavailableReason', 'isJustified', 'satisfactionStatus', 'investigationNotes'];
 const reasonRequired = new Set<ComplaintTransitionAction>(['APPROVE_AND_ROUTE', 'SEND_BACK', 'ASSIGN_INVESTIGATION', 'CLOSE', 'REOPEN', 'ROUTE_AGAIN', 'REJECT_AS_INVALID', 'REJECT_AFTER_REVIEW', 'REJECT_AFTER_INVESTIGATION', 'REJECT_RESOLUTION']);
-const assignmentActions = new Set<ComplaintTransitionAction>(['APPROVE_AND_ROUTE', 'ASSIGN_INVESTIGATION']);
+const assignmentActions = new Set<ComplaintTransitionAction>(['ASSIGN_INVESTIGATION']);
 export function requiresAssignment(action: ComplaintTransitionAction): boolean { return assignmentActions.has(action); }
 const resolutionRequired = new Set<ComplaintTransitionAction>(['RESOLVE', 'RESOLVE_DIRECTLY']);
 export const destructiveActions = new Set<ComplaintTransitionAction>(['CLOSE', 'REJECT_AS_INVALID', 'REJECT_AFTER_REVIEW', 'REJECT_AFTER_INVESTIGATION', 'REJECT_RESOLUTION']);
+
+const resolutionTypeOptions: ComplaintFormOption[] = [
+  { id: 'FIXED', code: 'FIXED', nameEn: 'Fixed', nameAr: 'تم الإصلاح' },
+  { id: 'EXPLAINED', code: 'EXPLAINED', nameEn: 'Explained to customer', nameAr: 'تم التوضيح للعميل' },
+  { id: 'COMPENSATED', code: 'COMPENSATED', nameEn: 'Compensated', nameAr: 'تم التعويض' },
+  { id: 'OUT_OF_POLICY', code: 'OUT_OF_POLICY', nameEn: 'Out of policy', nameAr: 'خارج السياسة' },
+  { id: 'DUPLICATE', code: 'DUPLICATE', nameEn: 'Duplicate', nameAr: 'مكرر' },
+];
+
+const customerCommunicationStatusOptions: ComplaintFormOption[] = [
+  { id: 'CONTACTED_SATISFIED', code: 'CONTACTED_SATISFIED', nameEn: 'Contacted - Customer Satisfied', nameAr: 'تم التواصل - العميل راضٍ' },
+  { id: 'CONTACTED_UNSATISFIED', code: 'CONTACTED_UNSATISFIED', nameEn: 'Contacted - Customer Unsatisfied', nameAr: 'تم التواصل - العميل غير راضٍ' },
+  { id: 'CONTACTED_EXPLAINED', code: 'CONTACTED_EXPLAINED', nameEn: 'Contacted - Explained Situation', nameAr: 'تم التواصل - تم توضيح الموقف' },
+  { id: 'UNREACHABLE', code: 'UNREACHABLE', nameEn: 'Customer Unreachable', nameAr: 'تعذر الوصول إلى العميل' },
+  { id: 'REJECTED_BY_CUSTOMER', code: 'REJECTED_BY_CUSTOMER', nameEn: 'Rejected by Customer', nameAr: 'مرفوض من قِبل العميل' },
+];
+
+const isJustifiedOptions: ComplaintFormOption[] = [
+  { id: 'true', code: 'true', nameEn: 'Yes - Justified Complaint', nameAr: 'نعم - شكوى مبررة' },
+  { id: 'false', code: 'false', nameEn: 'No - Unjustified Complaint', nameAr: 'لا - شكوى غير مبررة' },
+];
+
+const satisfactionStatusOptions: ComplaintFormOption[] = [
+  { id: 'SATISFIED', code: 'SATISFIED', nameEn: 'Satisfied 😊', nameAr: 'راضٍ 😊' },
+  { id: 'NEUTRAL', code: 'NEUTRAL', nameEn: 'Neutral 😐', nameAr: 'محايد 😐' },
+  { id: 'UNSATISFIED', code: 'UNSATISFIED', nameEn: 'Unsatisfied 😞', nameAr: 'غير راضٍ 😞' },
+];
 
 export function ComplaintWorkflowModal({
   allowedActions,
@@ -61,10 +88,11 @@ export function ComplaintWorkflowModal({
   const confirm = confirmationText[locale].workflowCloseReject;
   const [selectedAction, setSelectedAction] = useState<ComplaintTransitionAction>();
   const [submitState, setSubmitState] = useState<SubmitState>();
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const visibleState = submitState ?? workflowState;
   const actions = allowedActions?.length ? allowedActions : workflowState ? previewActions : [];
   const action = selectedAction && actions.includes(selectedAction) ? selectedAction : actions[0];
-  const message = visibleState && visibleState !== 'validation' ? t.workflow.states[visibleState] : visibleState === 'validation' ? t.workflow.validation : null;
+  const message = visibleState && visibleState !== 'validation' ? t.workflow.states[visibleState] : visibleState === 'validation' ? (errorMessage ?? t.workflow.validation) : null;
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -76,15 +104,18 @@ export function ComplaintWorkflowModal({
     const form = new FormData(event.currentTarget);
     if (requiredFields(action, vehicleNeedsUnavailableReason).some((field) => !fieldText(form, field))
       || (assignmentActions.has(action) && !fieldText(form, 'ownerId') && !fieldText(form, 'targetDepartmentId'))) {
+      setErrorMessage(null);
       setSubmitState('validation');
       return;
     }
     if (destructiveActions.has(action) && form.get('confirmDestructive') !== 'on') {
+      setErrorMessage(null);
       setSubmitState('validation');
       return;
     }
 
     setSubmitState('loading');
+    setErrorMessage(null);
     const result = await submitStaffComplaintWorkflowAction(complaintId, transitionRequest(action, status as ComplaintStatus, form));
     if (result.ok) {
       setSubmitState('success');
@@ -95,6 +126,8 @@ export function ComplaintWorkflowModal({
       setSubmitState('conflict');
       return;
     }
+    const serverErr = result.error.fieldErrors?.[0]?.message || result.error.message;
+    if (serverErr) setErrorMessage(serverErr);
     setSubmitState(result.error.code === 'VALIDATION_FAILED' ? 'validation' : 'error');
   }
 
@@ -110,14 +143,14 @@ export function ComplaintWorkflowModal({
       {visibleState === 'conflict' ? (
         <div className="mt-3 flex flex-wrap gap-2">
           <Button asChild type="button" variant="outline"><a href={complaintHref(complaintId, locale)}>{t.workflow.reload}</a></Button>
-          <Button type="button" variant="outline" onClick={() => setSubmitState(undefined)}>{t.workflow.retry}</Button>
+          <Button type="button" variant="outline" onClick={() => { setSubmitState(undefined); setErrorMessage(null); }}>{t.workflow.retry}</Button>
         </div>
       ) : null}
       {actions.length && action ? (
         <>
           <div className="mt-3 flex flex-wrap gap-2">
             {actions.map((item) => (
-              <Button disabled={visibleState === 'loading'} key={item} type="button" variant={item === action ? 'default' : 'outline'} onClick={() => { setSelectedAction(item); setSubmitState(undefined); }}>
+              <Button disabled={visibleState === 'loading'} key={item} type="button" variant={item === action ? 'default' : 'outline'} onClick={() => { setSelectedAction(item); setSubmitState(undefined); setErrorMessage(null); }}>
                 {actionLabel(item, t.workflow.actionLabels)}
               </Button>
             ))}
@@ -125,7 +158,7 @@ export function ComplaintWorkflowModal({
           <form className="mt-3 grid gap-3" onSubmit={(event) => { void submit(event); }}>
             <WorkflowFields action={action} assignmentOptions={assignmentOptions} locale={locale} options={options} text={t.workflow} vehicleNeedsUnavailableReason={vehicleNeedsUnavailableReason} />
             {destructiveActions.has(action) ? (
-              <label className="grid gap-2 rounded-sm border border-status-warning-border bg-status-warning-bg px-3 py-2 text-sm text-content-strong">
+              <label className="grid gap-2 rounded-sm border border-amber-500/30 bg-amber-50 dark:bg-amber-950/80 dark:border-amber-900 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
                 <span className="font-semibold">{confirm.title}</span>
                 <span>{confirm.body}</span>
                 <span className="flex items-center gap-2">
@@ -134,7 +167,7 @@ export function ComplaintWorkflowModal({
                 </span>
               </label>
             ) : null}
-            {visibleState === 'validation' ? <span className="text-xs font-semibold text-status-error">{t.workflow.validation}</span> : null}
+            {visibleState === 'validation' ? <span className="text-xs font-semibold text-status-error">{errorMessage ?? t.workflow.validation}</span> : null}
             <Button disabled={visibleState === 'loading'} type="submit">{t.workflow.submit}</Button>
           </form>
         </>
@@ -149,10 +182,24 @@ export function WorkflowFields({ action, assignmentOptions, locale, options, tex
   const fields = requiredFields(action, vehicleNeedsUnavailableReason);
   if (fields.length === 0) return <StateBlock message={text.noExtraFields} />;
   return (
-    <div className="grid gap-3 md:grid-cols-2">
-      {assignmentActions.has(action) ? <div className="md:col-span-2"><AssignmentPicker departmentName="targetDepartmentId" locale={locale} options={assignmentOptions} userName="ownerId" /></div> : null}
+    <div className="grid gap-3">
+      {assignmentActions.has(action) || action === 'APPROVE_AND_ROUTE' ? <div><AssignmentPicker departmentName="targetDepartmentId" locale={locale} options={assignmentOptions} userName="ownerId" /></div> : null}
       {fields.filter((field) => field !== 'targetDepartmentId' && field !== 'ownerId').map((field) => {
         if (field === 'targetBranchId') return <OptionField key={field} emptyHint={text.noOptions} label={text.fields.targetBranchId} name={field} options={options?.branches ?? []} locale={locale} />;
+        if (field === 'resolutionType') return <OptionField key={field} emptyHint={text.noOptions} label={text.fields.resolutionType} name={field} options={resolutionTypeOptions} locale={locale} />;
+        if (field === 'customerCommunicationStatus') return <OptionField key={field} emptyHint={text.noOptions} label={text.fields.customerCommunicationStatus} name={field} options={customerCommunicationStatusOptions} locale={locale} />;
+        if (field === 'isJustified') return <OptionField key={field} emptyHint="" label={text.fields.isJustified} name={field} options={isJustifiedOptions} locale={locale} />;
+        if (field === 'satisfactionStatus') return <OptionField key={field} emptyHint="" label={text.fields.satisfactionStatus} name={field} options={satisfactionStatusOptions} locale={locale} />;
+        if (field === 'investigationNotes') {
+          return (
+            <div key={field} className="grid gap-1">
+              <TextField area label={text.fields.investigationNotes} name={field} />
+              <p className="text-xs text-brand font-medium">
+                {locale === 'ar' ? 'ℹ️ سيتم إرسال إشعار لمنشئ الشكوى فور حفظ نتائج التحقيق.' : 'ℹ️ The complaint creator will be automatically notified upon submission.'}
+              </p>
+            </div>
+          );
+        }
         if (field === 'reason' || field === 'resolutionSummary' || field === 'vehicleDataUnavailableReason') return <TextField area key={field} label={text.fields[field]} name={field} />;
         return <TextField key={field} label={text.fields[field]} name={field} />;
       })}
@@ -162,19 +209,27 @@ export function WorkflowFields({ action, assignmentOptions, locale, options, tex
 
 export function requiredFields(action: ComplaintTransitionAction, vehicleNeedsUnavailableReason: boolean): TransitionField[] {
   return [
-    ...(reasonRequired.has(action) ? ['reason' as const] : []),
     ...(action === 'APPROVE_AND_ROUTE' ? ['targetBranchId' as const, 'targetDepartmentId' as const] : []),
-    ...(resolutionRequired.has(action) ? ['resolutionType' as const, 'resolutionSummary' as const] : []),
+    ...(reasonRequired.has(action) ? ['reason' as const] : []),
+    ...(action === 'ADD_INVESTIGATION_UPDATE' ? ['investigationNotes' as const] : []),
+    ...(resolutionRequired.has(action) ? ['resolutionType' as const, 'resolutionSummary' as const, 'isJustified' as const] : []),
+    ...(action === 'COMPLETE' || action === 'CLOSE' ? ['isJustified' as const, 'satisfactionStatus' as const] : []),
     ...(action === 'CLOSE' ? ['customerCommunicationStatus' as const] : []),
     ...(action === 'CLOSE' && vehicleNeedsUnavailableReason ? ['vehicleDataUnavailableReason' as const] : []),
   ];
 }
 
 export function transitionRequest(action: ComplaintTransitionAction, status: ComplaintStatus, form: FormData): StaffComplaintTransitionRequest {
-  const fields: Partial<Record<TransitionField, string>> = {};
+  const fields: Partial<Record<TransitionField, any>> = {};
   for (const field of transitionFields) {
     const value = fieldText(form, field);
-    if (value) fields[field] = value;
+    if (value) {
+      if (field === 'isJustified') {
+        fields[field] = value === 'true';
+      } else {
+        fields[field] = value;
+      }
+    }
   }
   return { status, action, ...fields };
 }

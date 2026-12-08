@@ -23,6 +23,7 @@ const taskSelect = {
   owner: { select: { nameEn: true, branchId: true, branch: { select: { nameEn: true, timezone: true } } } },
   assignee: { select: { nameEn: true, branchId: true, branch: { select: { nameEn: true, timezone: true } } } },
   assignedDepartment: { select: { nameEn: true, nameAr: true, branchId: true } },
+  departmentRecipients: { select: { departmentId: true, department: { select: { nameEn: true, nameAr: true, branchId: true } } } },
   nextActionWho: { select: { nameEn: true, branchId: true } },
   links: { select: { entityType: true, entityId: true } },
   participants: { select: { userId: true, role: true, user: { select: { email: true, nameEn: true, nameAr: true } } } },
@@ -78,6 +79,7 @@ export type CreateTaskData = {
   links: { entityType: TaskLinkEntityType; entityId: string }[];
   participants: { userId: string; role: TaskParticipantRole }[];
   assignedDepartmentId?: string | null;
+  assignedDepartmentIds: string[];
 };
 
 export type UpdateTaskStatusData = {
@@ -110,9 +112,19 @@ export type CreateTaskCommentData = {
 export class TasksRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async transaction<T>(work: (client: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-    return this.prisma.$transaction(work);
+  async exportPage(branchIds: string[] | null, limit: number, cursor?: string) {
+    return this.prisma.task.findMany({
+      where: { confidentialityLevel: 'NORMAL',
+        ...(branchIds === null ? {} : { owner: { branchId: { in: branchIds } } }) },
+      orderBy: { id: 'asc' }, take: limit + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      select: { id: true, title: true, status: true, ownerId: true, assigneeId: true,
+        assignedDepartmentId: true, dueAt: true, isCustomerPromise: true,
+        createdAt: true, updatedAt: true },
+    });
   }
+
+  async transaction<T>(work: (client: Prisma.TransactionClient) => Promise<T>): Promise<T> { return this.prisma.$transaction(work); }
 
   async create(data: CreateTaskData, client: TaskClient = this.prisma): Promise<TaskRecord> {
     const createData: Prisma.TaskCreateInput = {
@@ -129,6 +141,9 @@ export class TasksRepository {
     if (data.assigneeId) createData.assignee = { connect: { id: data.assigneeId } };
     if (data.nextActionWhoId) createData.nextActionWho = { connect: { id: data.nextActionWhoId } };
     if (data.assignedDepartmentId) createData.assignedDepartment = { connect: { id: data.assignedDepartmentId } };
+    if (data.assignedDepartmentIds.length) {
+      createData.departmentRecipients = { create: data.assignedDepartmentIds.map((departmentId) => ({ departmentId })) };
+    }
     if (data.links.length) createData.links = { create: data.links };
     if (data.participants.length) createData.participants = { create: data.participants };
     return client.task.create({ data: createData, select: taskSelect });
@@ -142,7 +157,10 @@ export class TasksRepository {
     return this.prisma.task.findFirst({
       where: {
         id,
-        OR: [{ ownerId: userId }, { assigneeId: userId }, { nextActionWhoId: userId }, { participants: { some: { userId } } }],
+        OR: [
+          { ownerId: userId }, { assigneeId: userId }, { nextActionWhoId: userId }, { participants: { some: { userId } } },
+          { confidentialityLevel: 'NORMAL', departmentRecipients: { some: { department: { users: { some: { id: userId, isActive: true, lockedAt: null } } } } } },
+        ],
       },
       select: taskSelect,
     });
@@ -161,10 +179,13 @@ export class TasksRepository {
   }
 
   async listEmployeeToday(userId: string, completedSince: Date): Promise<TaskRecord[]> {
+    const mine: Prisma.TaskWhereInput[] = [{ ownerId: userId }, { assigneeId: userId }, { nextActionWhoId: userId }, { participants: { some: { userId } } }];
     return this.prisma.task.findMany({
       where: {
-        AND: [{ OR: [{ status: { not: 'DONE' } }, { status: 'DONE', updatedAt: { gte: completedSince } }] }],
-        OR: [{ ownerId: userId }, { assigneeId: userId }, { nextActionWhoId: userId }, { participants: { some: { userId } } }],
+        OR: [
+          { status: { not: 'DONE' }, OR: [...mine, { confidentialityLevel: 'NORMAL' as const, departmentRecipients: { some: { department: { users: { some: { id: userId, isActive: true, lockedAt: null } } } } } }] },
+          { status: 'DONE', updatedAt: { gte: completedSince }, OR: mine },
+        ],
       },
       orderBy: [{ dueAt: 'asc' }, { createdAt: 'asc' }],
       select: taskSelect,
@@ -248,34 +269,27 @@ export class TasksRepository {
     });
   }
 
+  async claim(taskId: string, userId: string, client: TaskClient = this.prisma): Promise<boolean> {
+    const result = await client.task.updateMany({
+      where: { id: taskId, assigneeId: null },
+      data: { assigneeId: userId },
+    });
+    return result.count === 1;
+  }
+
   async createStatusHistory(data: CreateTaskStatusHistoryData, client: TaskClient = this.prisma): Promise<void> {
     await client.taskStatusHistory.create({
-      data: {
-        taskId: data.taskId,
-        fromStatus: data.fromStatus,
-        toStatus: data.toStatus,
-        actorId: data.actorId ?? null,
-        correlationId: data.correlationId ?? null,
-      },
+      data: { taskId: data.taskId, fromStatus: data.fromStatus, toStatus: data.toStatus, actorId: data.actorId ?? null, correlationId: data.correlationId ?? null },
     });
   }
 
   async listComments(taskId: string): Promise<TaskCommentRecord[]> {
-    return this.prisma.taskComment.findMany({
-      where: { taskId },
-      orderBy: { createdAt: 'asc' },
-      select: taskCommentSelect,
-    });
+    return this.prisma.taskComment.findMany({ where: { taskId }, orderBy: { createdAt: 'asc' }, select: taskCommentSelect });
   }
 
   async createComment(data: CreateTaskCommentData, client: TaskClient = this.prisma): Promise<TaskCommentRecord> {
     return client.taskComment.create({
-      data: {
-        taskId: data.taskId,
-        authorId: data.authorId,
-        body: data.body,
-        ...(data.mentions?.length ? { mentions: { create: data.mentions } } : {}),
-      },
+      data: { taskId: data.taskId, authorId: data.authorId, body: data.body, ...(data.mentions?.length ? { mentions: { create: data.mentions } } : {}) },
       select: taskCommentSelect,
     });
   }
@@ -286,6 +300,11 @@ export class TasksRepository {
 
   async removeWatcher(taskId: string, userId: string, client: TaskClient): Promise<boolean> {
     const result = await client.taskParticipant.deleteMany({ where: { taskId, userId, role: 'WATCHER' } });
+    return result.count === 1;
+  }
+
+  async delete(taskId: string, client: TaskClient = this.prisma): Promise<boolean> {
+    const result = await client.task.deleteMany({ where: { id: taskId } });
     return result.count === 1;
   }
 }

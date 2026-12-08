@@ -22,7 +22,10 @@ export const SESSION_AUTH_SERVICE = Symbol('SESSION_AUTH_SERVICE');
 export type StaffPrincipal = {
   sessionId: string;
   userId: string;
-  email: string;
+  email: string | null;
+  phone?: string | null;
+  viewMode?: string | null;
+  allowedNavKeys?: string[];
   nameEn: string;
   nameAr: string;
   roleCode: string;
@@ -121,8 +124,10 @@ export class RbacGuard implements CanActivate {
       context.getClass(),
     ]);
     const branchId = requestedBranchId(request);
-
-    if (branchScoped && branchId && principal.roleCode !== 'ADMIN' && principal.branchId !== branchId) {
+    const isComplaintCreate = (!request.method || request.method === 'POST') && Boolean(request.url?.match(/^\/complaints(\?|$)/));
+    const dealGlobal = Boolean(request.url?.match(/^\/deals(?:\/|\?|$)/) && (principal.permissions?.includes('DEAL_VIEW_ALL') || principal.permissions?.includes('DEAL_MANAGE_ALL')));
+    const isExempt = principal.roleCode === 'ADMIN' || principal.roleCode === 'DEPARTMENT_MANAGER' || principal.roleCode === 'DEPARTMENT_MANGER' || (isComplaintCreate && Boolean(principal.permissions?.includes('COMPLAINT_CREATE_CROSS_BRANCH'))) || Boolean(principal.permissions?.includes('COMPLAINT_VIEW_ALL')) || dealGlobal;
+    if (branchScoped && branchId && !isExempt && principal.branchId !== branchId) {
       await this.recordSecurityDeny(request, 'branch_scope_forbidden', branchId);
       throw new AppException('BRANCH_SCOPE_FORBIDDEN', 'Forbidden', HttpStatus.FORBIDDEN);
     }

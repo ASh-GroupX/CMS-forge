@@ -12,6 +12,12 @@ export type StaffQueueQuery = {
   sla?: ComplaintQueueItem['slaState'] | null;
   status?: ComplaintStatus | null;
   ownerScope?: 'ME' | 'UNASSIGNED' | null;
+  departmentId?: string | null;
+  direction?: 'RECEIVED' | 'SENT' | 'ALL' | null;
+  rootCauseCategory?: string | null;
+  ownerId?: string | null;
+  isJustified?: 'true' | 'false' | null;
+  satisfactionStatus?: 'SATISFIED' | 'NEUTRAL' | 'UNSATISFIED' | null;
 };
 
 export type StaffQueueResult = {
@@ -83,6 +89,12 @@ export async function getStaffQueueLoadResult({
     append(url.searchParams, 'severity', query.severity);
     append(url.searchParams, 'sla', query.sla);
     append(url.searchParams, 'ownerScope', query.ownerScope);
+    append(url.searchParams, 'departmentId', query.departmentId);
+    append(url.searchParams, 'direction', query.direction);
+    append(url.searchParams, 'rootCauseCategory', query.rootCauseCategory);
+    append(url.searchParams, 'ownerId', query.ownerId);
+    append(url.searchParams, 'isJustified', query.isJustified);
+    append(url.searchParams, 'satisfactionStatus', query.satisfactionStatus);
     if (search) url.searchParams.set(isReferenceSearch(search) ? 'referenceNumber' : 'customer', search);
 
     const response = await fetchImpl(url, {
@@ -139,6 +151,13 @@ function rowFrom(row: Partial<ComplaintQueueItem>): ComplaintQueueItem | null {
     ...(branchName ? { branchName } : {}),
     ownerId: typeof row.ownerId === 'string' ? row.ownerId : null,
     ownerName: typeof row.ownerName === 'string' ? row.ownerName : null,
+    ownerNameAr: typeof row.ownerNameAr === 'string' ? row.ownerNameAr : null,
+    backupOfficerId: typeof row.backupOfficerId === 'string' ? row.backupOfficerId : null,
+    backupOfficerName: typeof row.backupOfficerName === 'string' ? row.backupOfficerName : null,
+    backupOfficerNameAr: typeof row.backupOfficerNameAr === 'string' ? row.backupOfficerNameAr : null,
+    assignedDepartmentId: typeof row.assignedDepartmentId === 'string' ? row.assignedDepartmentId : null,
+    assignedDepartmentName: typeof row.assignedDepartmentName === 'string' ? row.assignedDepartmentName : null,
+    assignedDepartmentNameAr: typeof row.assignedDepartmentNameAr === 'string' ? row.assignedDepartmentNameAr : null,
     slaState: slaState(row.slaState),
     slaDueAt: typeof row.slaDueAt === 'string' ? row.slaDueAt : null,
     slaStage: typeof row.slaStage === 'string' ? row.slaStage : null,

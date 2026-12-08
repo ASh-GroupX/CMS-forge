@@ -6,23 +6,57 @@ import type { ApplyComplaintTransitionInput } from './complaints.service.js';
 import type { ComplaintStatusRecord, ComplaintTransitionSubject } from './complaints.repository.js';
 import type { ComplaintDetailDto } from './dto/complaint-response.dto.js';
 
-const branchManagerRoles = new Set<RoleCode>([RoleCode.BRANCH_MANAGER, RoleCode.CR_MANAGER, RoleCode.ADMIN]);
 const reasonRequired = new Set<ComplaintTransitionAction>([ComplaintTransitionAction.APPROVE_AND_ROUTE, ComplaintTransitionAction.SEND_BACK, ComplaintTransitionAction.ASSIGN_INVESTIGATION, ComplaintTransitionAction.CLOSE, ComplaintTransitionAction.REOPEN, ComplaintTransitionAction.ROUTE_AGAIN, ComplaintTransitionAction.REJECT_AS_INVALID, ComplaintTransitionAction.REJECT_AFTER_REVIEW, ComplaintTransitionAction.REJECT_AFTER_INVESTIGATION, ComplaintTransitionAction.REJECT_RESOLUTION]);
 const resolutionRequired = new Set<ComplaintTransitionAction>([ComplaintTransitionAction.RESOLVE, ComplaintTransitionAction.RESOLVE_DIRECTLY]);
-const ownerAllowedActions = new Set<ComplaintTransitionAction>([ComplaintTransitionAction.ADD_INVESTIGATION_UPDATE, ComplaintTransitionAction.RESOLVE]);
+const ownerAllowedActions = new Set<ComplaintTransitionAction>([ComplaintTransitionAction.ACCEPT_INTAKE, ComplaintTransitionAction.ADD_INVESTIGATION_UPDATE, ComplaintTransitionAction.RESOLVE]);
+const resolutionDecisionActions = new Set<ComplaintTransitionAction>([
+  ComplaintTransitionAction.CLOSE,
+  ComplaintTransitionAction.COMPLETE,
+  ComplaintTransitionAction.REJECT_RESOLUTION,
+]);
 export const ASSIGNMENT_ACTIONS = new Set<ComplaintTransitionAction>([ComplaintTransitionAction.APPROVE_AND_ROUTE, ComplaintTransitionAction.ASSIGN_INVESTIGATION]);
 
 export function invalidTransitionError(): AppException { return new AppException('COMPLAINT_INVALID_TRANSITION', 'The requested action is not allowed for the current complaint state.', HttpStatus.CONFLICT); }
 export function roleForbiddenError(): AppException { return new AppException('RBAC_FORBIDDEN', 'Forbidden', HttpStatus.FORBIDDEN); }
 
 export function assertActorCanApplyTransition(input: ApplyComplaintTransitionInput, complaint: ComplaintStatusRecord): void {
-  if (!ownerAllowedActions.has(input.action) || branchManagerRoles.has(input.actorRole)) return;
-  if (input.actorId && complaint.ownerId === input.actorId) return;
-  throw roleForbiddenError();
+  const isGlobalManager = Boolean(input.actorPermissions?.includes('COMPLAINT_MANAGE') && input.actorPermissions.includes('COMPLAINT_VIEW_ALL'));
+  const isManager = isGlobalManager || Boolean(input.actorPermissions?.some((code) => ['COMPLAINT_APPROVE', 'COMPLAINT_ASSIGN'].includes(code)));
+  if (ownerAllowedActions.has(input.action)) {
+    const isOwnerOrBackup = Boolean(input.actorId && (complaint.ownerId === input.actorId || complaint.backupOfficerId === input.actorId));
+    if (!isManager && !isOwnerOrBackup) throw roleForbiddenError();
+  }
+
+  if (resolutionDecisionActions.has(input.action) && !isGlobalManager) {
+    const isCreator = Boolean(input.actorId && complaint.createdById === input.actorId);
+    const isAssignedDept = Boolean(input.actorDepartmentId && complaint.departmentId && input.actorDepartmentId === complaint.departmentId);
+    const isGeneralBranchManager = Boolean(input.actorPermissions?.includes('COMPLAINT_CLOSE') && !input.actorDepartmentId);
+    if (!isCreator && !isAssignedDept && !isGeneralBranchManager) {
+      throw roleForbiddenError();
+    }
+  }
 }
 
-export function actorCanSeeAction(action: ComplaintTransitionAction, actor: { roleCode: RoleCode; userId: string | null }, complaint: Pick<ComplaintDetailDto, 'ownerId'>): boolean {
-  return !ownerAllowedActions.has(action) || branchManagerRoles.has(actor.roleCode) || Boolean(actor.userId && complaint.ownerId === actor.userId);
+export function actorCanSeeAction(
+  action: ComplaintTransitionAction,
+  actor: { roleCode: string; userId: string | null; permissions?: string[]; departmentId?: string | null },
+  complaint: Pick<ComplaintDetailDto, 'ownerId'> & { backupOfficerId?: string | null; createdById?: string | null; departmentId?: string | null },
+): boolean {
+  const isGlobalManager = Boolean(actor.permissions?.includes('COMPLAINT_MANAGE') && actor.permissions.includes('COMPLAINT_VIEW_ALL'));
+  const isManager = isGlobalManager || Boolean(actor.permissions?.some((code) => ['COMPLAINT_APPROVE', 'COMPLAINT_ASSIGN'].includes(code)));
+  if (ownerAllowedActions.has(action)) {
+    const isOwnerOrBackup = Boolean(actor.userId && (complaint.ownerId === actor.userId || complaint.backupOfficerId === actor.userId));
+    if (!isManager && !isOwnerOrBackup) return false;
+  }
+
+  if (resolutionDecisionActions.has(action) && !isGlobalManager) {
+    const isCreator = Boolean(actor.userId && complaint.createdById === actor.userId);
+    const isAssignedDept = Boolean(actor.departmentId && complaint.departmentId && actor.departmentId === complaint.departmentId);
+    const isGeneralBranchManager = Boolean(actor.permissions?.includes('COMPLAINT_CLOSE') && !actor.departmentId);
+    if (!isCreator && !isAssignedDept && !isGeneralBranchManager) return false;
+  }
+
+  return true;
 }
 
 export async function recordWorkflowRoleForbidden(auditService: AuditService, input: ApplyComplaintTransitionInput): Promise<void> {
@@ -32,8 +66,8 @@ export async function recordWorkflowRoleForbidden(auditService: AuditService, in
 export function validateRequiredTransitionData(input: ApplyComplaintTransitionInput): void {
   const errors = [
     ...(reasonRequired.has(input.action) ? requiredTextError(input.reason, 'reason') : []),
-    ...(input.action === ComplaintTransitionAction.APPROVE_AND_ROUTE ? requiredTextError(input.targetBranchId, 'targetBranchId') : []),
-    ...(input.action === ComplaintTransitionAction.APPROVE_AND_ROUTE ? requiredTextError(input.targetDepartmentId, 'targetDepartmentId') : []),
+    ...(input.action === ComplaintTransitionAction.APPROVE_AND_ROUTE && !nonEmptyText(input.targetBranchId) ? [{ field: 'targetBranchId', code: 'REQUIRED', message: 'targetBranchId is required.' }] : []),
+    ...(input.action === ComplaintTransitionAction.APPROVE_AND_ROUTE && !nonEmptyText(input.targetDepartmentId) ? [{ field: 'targetDepartmentId', code: 'REQUIRED', message: 'targetDepartmentId is required.' }] : []),
     ...(input.action === ComplaintTransitionAction.ASSIGN_INVESTIGATION && !nonEmptyText(input.ownerId) && !nonEmptyText(input.targetDepartmentId) ? [{ field: 'assignment', code: 'REQUIRED', message: 'ownerId or targetDepartmentId is required.' }] : []),
     ...(resolutionRequired.has(input.action) ? requiredTextError(input.resolutionType, 'resolutionType') : []),
     ...(resolutionRequired.has(input.action) ? requiredTextError(input.resolutionSummary, 'resolutionSummary') : []),
@@ -51,7 +85,26 @@ export function assertVehicleClosureAllowed(input: ApplyComplaintTransitionInput
 
 export function statusUpdateData(input: ApplyComplaintTransitionInput, toStatus: ComplaintStatus) {
   const now = new Date();
-  return { complaintId: input.complaintId, fromStatus: input.fromStatus, toStatus, ...(input.action === ComplaintTransitionAction.APPROVE_AND_ROUTE ? { targetBranchId: input.targetBranchId, targetDepartmentId: input.targetDepartmentId, ownerId: input.ownerId } : {}), ...(input.action === ComplaintTransitionAction.ASSIGN_INVESTIGATION ? { ...(input.ownerId !== undefined ? { ownerId: input.ownerId } : {}), ...(input.targetDepartmentId !== undefined ? { targetDepartmentId: input.targetDepartmentId } : {}) } : {}), ...(resolutionRequired.has(input.action) ? { resolvedAt: now } : {}), ...(input.action === ComplaintTransitionAction.CLOSE ? { closedAt: now } : {}), ...(input.action === ComplaintTransitionAction.CLOSE && nonEmptyText(input.vehicleDataUnavailableReason) ? { vehicleDataUnavailableReason: input.vehicleDataUnavailableReason } : {}) };
+  return {
+    complaintId: input.complaintId,
+    fromStatus: input.fromStatus,
+    toStatus,
+    ...(input.action === ComplaintTransitionAction.APPROVE_AND_ROUTE ? {
+      ...(input.targetBranchId ? { targetBranchId: input.targetBranchId } : {}),
+      ...(input.targetDepartmentId ? { targetDepartmentId: input.targetDepartmentId } : {}),
+      ...(input.ownerId ? { ownerId: input.ownerId } : {}),
+    } : {}),
+    ...(input.action === ComplaintTransitionAction.ASSIGN_INVESTIGATION ? {
+      ...(input.ownerId !== undefined ? { ownerId: input.ownerId } : {}),
+      ...(input.targetDepartmentId !== undefined ? { targetDepartmentId: input.targetDepartmentId } : {}),
+    } : {}),
+    ...(resolutionRequired.has(input.action) ? { resolvedAt: now } : {}),
+    ...(input.action === ComplaintTransitionAction.CLOSE ? { closedAt: now } : {}),
+    ...(input.action === ComplaintTransitionAction.CLOSE && nonEmptyText(input.vehicleDataUnavailableReason) ? { vehicleDataUnavailableReason: input.vehicleDataUnavailableReason } : {}),
+    ...(input.isJustified !== undefined ? { isJustified: input.isJustified } : {}),
+    ...(input.satisfactionStatus !== undefined ? { satisfactionStatus: input.satisfactionStatus } : {}),
+    ...(input.investigationNotes !== undefined ? { investigationNotes: input.investigationNotes, investigatedAt: now } : {}),
+  };
 }
 
 export function workflowAuditInput(input: ApplyComplaintTransitionInput, toStatus: ComplaintStatus, branchId: string): AuditRecordInput {

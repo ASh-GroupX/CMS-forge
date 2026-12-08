@@ -29,7 +29,7 @@ import { CasesModule } from '../../src/modules/cases/cases.module.ts';
 import { ComplaintsController } from '../../src/modules/complaints/complaints.controller.ts';
 import { ComplaintsModule } from '../../src/modules/complaints/complaints.module.ts';
 import { ComplaintsRepository } from '../../src/modules/complaints/complaints.repository.ts';
-import { ComplaintsService } from '../../src/modules/complaints/complaints.service.ts';
+import { ComplaintsService, WORKFLOW_TRANSITIONS } from '../../src/modules/complaints/complaints.service.ts';
 import { NotificationsModule } from '../../src/modules/notifications/notifications.module.ts';
 import { SlaModule } from '../../src/modules/sla/sla.module.ts';
 
@@ -71,7 +71,7 @@ const matrixCases = [
 
 test('workflow validator accepts every SRS matrix transition', () => {
   for (const [fromStatus, action, actorRole, toStatus] of matrixCases) {
-    assert.deepEqual(service.validateTransition({ fromStatus, action, actorRole }), {
+    assert.deepEqual(service.validateTransition({ fromStatus, action, actorRole, actorPermissions: testGrants(fromStatus, action, actorRole) }), {
       fromStatus,
       action,
       actorRole,
@@ -108,6 +108,11 @@ test('workflow validator rejects unauthorized roles', () => {
   );
 });
 
+test('workflow grants apply to custom roles and revocation applies to built-in roles', () => {
+  assert.equal(service.validateTransition({ fromStatus: ComplaintStatus.SUBMITTED, action: ComplaintTransitionAction.ACCEPT_INTAKE, actorRole: 'CUSTOM_ROLE', actorPermissions: ['COMPLAINT_APPROVE'] }).toStatus, ComplaintStatus.MANAGER_REVIEW);
+  assert.throws(() => service.validateTransition({ fromStatus: ComplaintStatus.SUBMITTED, action: ComplaintTransitionAction.ACCEPT_INTAKE, actorRole: RoleCode.CR_MANAGER, actorPermissions: [] }), (error: unknown) => error instanceof AppException && error.code === 'RBAC_FORBIDDEN');
+});
+
 test('workflow transition persistence uses one transaction for status history and audit', async () => {
   const txClient = {};
   const calls: unknown[] = [];
@@ -138,6 +143,7 @@ test('workflow transition persistence uses one transaction for status history an
     fromStatus: ComplaintStatus.DRAFT,
     action: ComplaintTransitionAction.SUBMIT,
     actorRole: RoleCode.CR_OFFICER,
+    actorPermissions: ['COMPLAINT_SUBMIT'],
     actorId: 'usr_1',
     requestSource: ComplaintTransitionRequestSource.STAFF_API,
     reason: 'ready',
@@ -354,8 +360,8 @@ test('workflow approve and route persists route fields with history and audit', 
     ownerId: 'usr_owner',
   }));
 
-  assert.deepEqual(calls[0], { status: { complaintId: 'cmp_1', fromStatus: ComplaintStatus.MANAGER_REVIEW, toStatus: ComplaintStatus.BRANCH_REVIEW, targetBranchId: 'branch_service', targetDepartmentId: 'dept_service', ownerId: 'usr_owner' } });
-  assert.deepEqual(calls[1], { history: { complaintId: 'cmp_1', fromStatus: ComplaintStatus.MANAGER_REVIEW, toStatus: ComplaintStatus.BRANCH_REVIEW, action: ComplaintTransitionAction.APPROVE_AND_ROUTE, actorId: 'usr_1', actorRole: RoleCode.ADMIN, requestSource: ComplaintTransitionRequestSource.STAFF_API, reason: 'route to service', correlationId: null } });
+  assert.deepEqual(calls[0], { status: { complaintId: 'cmp_1', fromStatus: ComplaintStatus.MANAGER_REVIEW, toStatus: ComplaintStatus.IN_PROGRESS, targetBranchId: 'branch_service', targetDepartmentId: 'dept_service', ownerId: 'usr_owner' } });
+  assert.deepEqual(calls[1], { history: { complaintId: 'cmp_1', fromStatus: ComplaintStatus.MANAGER_REVIEW, toStatus: ComplaintStatus.IN_PROGRESS, action: ComplaintTransitionAction.APPROVE_AND_ROUTE, actorId: 'usr_1', actorRole: RoleCode.ADMIN, requestSource: ComplaintTransitionRequestSource.STAFF_API, reason: 'route to service', correlationId: null } });
   assert.equal(audits[0]?.branchId, 'branch_service');
 });
 
@@ -390,7 +396,7 @@ test('workflow approve and route queues notification and SLA only after commit',
   const queued: unknown[] = [];
   const deadlines: unknown[] = [];
   const serviceWithSideEffects = transitionService(calls, queued, complaintStatus({
-    status: ComplaintStatus.BRANCH_REVIEW,
+    status: ComplaintStatus.IN_PROGRESS,
     branchId: 'branch_service',
     departmentId: 'dept_service',
     ownerId: 'usr_owner',
@@ -408,7 +414,7 @@ test('workflow approve and route queues notification and SLA only after commit',
     fromStatus: ComplaintStatus.MANAGER_REVIEW,
     action: ComplaintTransitionAction.APPROVE_AND_ROUTE,
     actorRole: RoleCode.ADMIN,
-    toStatus: ComplaintStatus.BRANCH_REVIEW,
+    toStatus: ComplaintStatus.IN_PROGRESS,
   });
   assert.deepEqual(calls, ['status', 'history', 'audit', 'commit', 'queue', 'sla']);
   assert.deepEqual(queued, [{
@@ -418,7 +424,7 @@ test('workflow approve and route queues notification and SLA only after commit',
     payload: {
       complaintId: 'cmp_1',
       fromStatus: ComplaintStatus.MANAGER_REVIEW,
-      toStatus: ComplaintStatus.BRANCH_REVIEW,
+      toStatus: ComplaintStatus.IN_PROGRESS,
       action: ComplaintTransitionAction.APPROVE_AND_ROUTE,
       actorId: 'usr_1',
       targetBranchId: 'branch_service',
@@ -430,7 +436,7 @@ test('workflow approve and route queues notification and SLA only after commit',
   assert.deepEqual({ ...(deadlines[0] as Record<string, unknown>), enteredAt: 'date' }, {
     complaintId: 'cmp_1',
     severity: ComplaintSeverity.HIGH,
-    stage: SlaStage.BRANCH_REVIEW,
+    stage: SlaStage.INVESTIGATION,
     branchId: 'branch_service',
     departmentId: 'dept_service',
     categoryId: 'cat_service',
@@ -499,7 +505,7 @@ test('workflow assignment accepts a department without a user and dual-writes th
       scopeBranchId: 'branch_main',
       reason: 'route to service team',
     },
-    actor: { userId: 'usr_1', roleCode: RoleCode.ADMIN, branchId: 'branch_main' },
+    actor: { userId: 'usr_1', roleCode: RoleCode.ADMIN, branchId: 'branch_main', permissions: testGrants(ComplaintStatus.BRANCH_REVIEW, ComplaintTransitionAction.ASSIGN_INVESTIGATION, RoleCode.ADMIN) },
     audit: transitionInput(ComplaintStatus.BRANCH_REVIEW, ComplaintTransitionAction.ASSIGN_INVESTIGATION, RoleCode.ADMIN, {
       reason: 'route to service team', ownerId: null, targetDepartmentId: 'dept_service',
     }),
@@ -551,7 +557,8 @@ test('workflow SLA deadline stage mapping follows P14D transition map', async ()
     [ComplaintStatus.DRAFT, ComplaintTransitionAction.SUBMIT, SlaStage.INTAKE, {}],
     [ComplaintStatus.SUBMITTED, ComplaintTransitionAction.ACCEPT_INTAKE, SlaStage.MANAGER_REVIEW, {}],
     [ComplaintStatus.REOPENED, ComplaintTransitionAction.ROUTE_AGAIN, SlaStage.MANAGER_REVIEW, { reason: 'new cycle' }],
-    [ComplaintStatus.MANAGER_REVIEW, ComplaintTransitionAction.APPROVE_AND_ROUTE, SlaStage.BRANCH_REVIEW, { reason: 'route', targetBranchId: 'branch_service', targetDepartmentId: 'dept_service', ownerId: 'usr_owner' }],
+    [ComplaintStatus.MANAGER_REVIEW, ComplaintTransitionAction.APPROVE_AND_ROUTE, SlaStage.BRANCH_REVIEW, { reason: 'route', targetBranchId: 'branch_service', targetDepartmentId: 'dept_service' }],
+    [ComplaintStatus.MANAGER_REVIEW, ComplaintTransitionAction.APPROVE_AND_ROUTE, SlaStage.INVESTIGATION, { reason: 'route directly to officer', targetBranchId: 'branch_service', targetDepartmentId: 'dept_service', ownerId: 'usr_owner' }],
     [ComplaintStatus.BRANCH_REVIEW, ComplaintTransitionAction.ASSIGN_INVESTIGATION, SlaStage.INVESTIGATION, { reason: 'assign', ownerId: 'usr_investigator' }],
     [ComplaintStatus.RESOLVED, ComplaintTransitionAction.REJECT_RESOLUTION, SlaStage.INVESTIGATION, { reason: 'needs more work' }],
     [ComplaintStatus.IN_PROGRESS, ComplaintTransitionAction.RESOLVE, SlaStage.RESOLUTION, { resolutionType: 'repair', resolutionSummary: 'fixed' }],
@@ -772,6 +779,7 @@ test('workflow transition persistence rejects stale persisted status before hist
       fromStatus: ComplaintStatus.DRAFT,
       action: ComplaintTransitionAction.SUBMIT,
       actorRole: RoleCode.CR_OFFICER,
+      actorPermissions: ['COMPLAINT_SUBMIT'],
       requestSource: ComplaintTransitionRequestSource.STAFF_API,
     }),
     (error: unknown) =>
@@ -781,6 +789,7 @@ test('workflow transition persistence rejects stale persisted status before hist
   );
   assert.deepEqual(calls, [
     'transaction',
+    { subject: 'cmp_1' },
     {
       updateStatus: {
         complaintId: 'cmp_1',
@@ -886,6 +895,7 @@ test('complaint transition route delegates with server principal role and audit 
     fromStatus: ComplaintStatus.DRAFT,
     action: ComplaintTransitionAction.SUBMIT,
     actorRole: RoleCode.CR_OFFICER,
+    actorPermissions: ['COMPLAINT_SUBMIT', 'COMPLAINT_COMMENT_INTERNAL'],
     actorId: 'usr_officer',
     requestSource: ComplaintTransitionRequestSource.STAFF_API,
     targetBranchId: 'branch_service',
@@ -1199,5 +1209,10 @@ function expectedStatus(action: ComplaintTransitionAction): ComplaintStatus {
 }
 
 function transitionInput(fromStatus: ComplaintStatus, action: ComplaintTransitionAction, actorRole: RoleCode, extra: Partial<Parameters<ComplaintsService['applyTransition']>[0]> = {}): Parameters<ComplaintsService['applyTransition']>[0] {
-  return { complaintId: 'cmp_1', fromStatus, action, actorRole, actorId: 'usr_1', requestSource: ComplaintTransitionRequestSource.STAFF_API, ...extra };
+  return { complaintId: 'cmp_1', fromStatus, action, actorRole, actorPermissions: testGrants(fromStatus, action, actorRole), actorId: 'usr_1', requestSource: ComplaintTransitionRequestSource.STAFF_API, ...extra };
+}
+
+function testGrants(fromStatus: ComplaintStatus, action: ComplaintTransitionAction, role: RoleCode): string[] {
+  const required = WORKFLOW_TRANSITIONS.find((item) => item.fromStatus === fromStatus && item.action === action)?.requiredPermission;
+  return [...(required ? [required] : []), ...(role === RoleCode.ADMIN || role === RoleCode.CR_MANAGER ? ['COMPLAINT_MANAGE', 'COMPLAINT_VIEW_ALL'] : []), ...(role === RoleCode.BRANCH_MANAGER ? ['COMPLAINT_CLOSE'] : [])];
 }

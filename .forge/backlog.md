@@ -3,6 +3,21 @@
 Planned from `docs/CMS_AUTO_SRS.md`. Keep this file current; do not copy old
 history from another project.
 
+## External System Data API
+
+- [x] REQ-INT-DATA-P1: Add key storage, scope/auth guard, admin key routes,
+  OpenAPI, and baseline proof.
+- [x] REPAIR-INT-DATA-P1-AUTH-CONTRACT-PROOF: Enforce ADMIN plus permission,
+  align API contract and CSRF/status behavior, harden audit branch attribution,
+  and prove key lifecycle/denial behavior.
+- [x] REQ-INT-DATA-P2: Add scoped, paginated customer and complaint feeds through
+  their owning modules' public services, with explicit projections and page-read
+  audit events.
+- [x] REQ-INT-DATA-P3: Add scoped, paginated task and appointment feeds through
+  their owning modules' public services and prove a full paginated pull.
+- [x] REQ-INT-DATA-P4: Add a signed-in admin hub workspace to create, copy once,
+  test, list, and revoke scoped integration keys with EN/AR states.
+
 ## Phase 0 - Repository Foundation
 
 - [x] F0-00: Agent rulebook and architecture blueprint (`CLAUDE.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`)
@@ -409,6 +424,16 @@ Production deploy artifacts (Hostinger VPS):
   - [x] P9-08B: Backup/restore and object-storage operations runbook
   - [x] P9-08C: VPS hardening, secrets, domain, and TLS runbook
   - [x] P9-08D: Pilot smoke/UAT checklist and Phase 9 review handoff
+- [ ] P9-09: Reports status board follow-up reliability and contract repair.
+      Complete bounded status-filtered paging, OpenAPI record contracts, open-ended
+      date parity, localized labels, and populated-board proof before phase review.
+  - [ ] P9-09A: Document paginated complaint/ticket report record routes and fields;
+        add OpenAPI contract regression tests while retaining server-derived scope.
+  - [ ] P9-09B: Bound status-board reads to one page per state, page on demand,
+        localize all copy/enums, fix date parity, and prove populated EN/AR states.
+  - [ ] P9-09C: Replace the detailed records table with the status board in the
+        all-records, complaints, and tickets report views; reuse each view's
+        active filters; add originating-report Back links and hydrated browser proof.
 
 Ops (human-owned; tracked in `docs/PRODUCTION_READINESS.md` section B, not build tasks):
 - [ ] P9-OPS: O-01..O-09 - provision VPS, domain + TLS, secrets, R2 bucket, email

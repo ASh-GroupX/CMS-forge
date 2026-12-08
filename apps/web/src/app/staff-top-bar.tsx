@@ -1,6 +1,6 @@
 'use client';
 
-import { Bell, Moon, Search, Sun } from 'lucide-react';
+import { Moon, Search, Sun } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -8,14 +8,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/
 import { Input } from '../components/ui/input';
 import type { Locale } from '../i18n/staff-shell';
 import { localeHref } from '../lib/locale-href';
+import { NotificationIndicator } from '../components/notification-center/notification-indicator';
 
 type Theme = 'light' | 'dark';
-type SearchType = 'COMPLAINT' | 'TASK' | 'CASE' | 'DEAL' | 'CUSTOMER';
+type SearchType = 'COMPLAINT' | 'TASK' | 'CASE' | 'DEAL' | 'CUSTOMER' | 'INTERNAL_TICKET';
 type SearchResult = { type: SearchType; id: string; label: string; labelAr: string; context: string; contextAr: string; href: string };
 type SearchCopy = { label: string; placeholder: string; hint: string; loading: string; empty: string; error: string; types: Record<SearchType, string> };
 
-export function StaffTopBar({ account = null, heading, isRtl, languageHref, locale, notificationsHref = '/notifications', search, showSearch = true, signedIn, subheading, subtitle, switchLabel, switchTarget, themeDark, themeLabel, themeLight, title }: {
+export function StaffTopBar({ account = null, createLabel, heading, isRtl, languageHref, locale, notificationsHref = '/notifications', search, showSearch = true, showCreate = false, showNotifications = true, signedIn, subheading, subtitle, switchLabel, switchTarget, themeDark, themeLabel, themeLight, title }: {
   account?: { initials: string; name: string } | null;
+  createLabel?: string;
   heading?: string;
   isRtl: boolean;
   languageHref: string;
@@ -23,6 +25,8 @@ export function StaffTopBar({ account = null, heading, isRtl, languageHref, loca
   notificationsHref?: string;
   search: SearchCopy;
   showSearch?: boolean;
+  showCreate?: boolean;
+  showNotifications?: boolean;
   signedIn?: string;
   subheading?: string;
   subtitle?: string;
@@ -58,16 +62,17 @@ export function StaffTopBar({ account = null, heading, isRtl, languageHref, loca
   const resolvedHeading = heading ?? title ?? '';
   const resolvedSubheading = subheading ?? signedIn ?? subtitle ?? '';
 
+  const canShowNotifications = showNotifications && Boolean(account);
   return <>
-    <header className="sticky top-0 z-30 border-b border-line-subtle bg-surface-canvas/90 px-3 backdrop-blur-xl md:px-5">
+    <header className="sticky top-4 z-30 mx-4 mb-8 md:mx-6 rounded-2xl border border-line-subtle/40 bg-surface/70 px-4 backdrop-blur-2xl shadow-[0_8px_30px_rgb(0,0,0,0.06)] md:px-6 transition-all duration-300">
       <div className="flex min-h-16 items-center justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-3"><div className="min-w-0"><h1 className="truncate text-lg font-semibold tracking-[-0.025em] md:text-xl">{resolvedHeading}</h1><p className="truncate text-xs text-content-muted md:text-sm">{resolvedSubheading}</p></div><Button aria-label={themeLabel} aria-pressed={theme === 'dark'} className="hidden size-10 shrink-0 md:inline-flex" onClick={toggleTheme} size="icon" type="button" variant="ghost">{theme === 'dark' ? <Sun aria-hidden="true" className="size-5 text-status-warning" /> : <Moon aria-hidden="true" className="size-5" />}<span className="sr-only">{theme === 'dark' ? themeLight : themeDark}</span></Button></div>
+        <div className="flex min-w-0 items-center gap-4"><div className="min-w-0"><h1 className="truncate text-lg font-bold tracking-tight md:text-xl bg-gradient-to-br from-content-strong to-content-muted bg-clip-text text-transparent">{resolvedHeading}</h1><p className="truncate text-xs font-medium text-content-muted md:text-sm">{resolvedSubheading}</p></div><Button aria-label={themeLabel} aria-pressed={theme === 'dark'} className="hidden size-10 shrink-0 rounded-xl md:inline-flex hover:bg-black/5" onClick={toggleTheme} size="icon" type="button" variant="ghost">{theme === 'dark' ? <Sun aria-hidden="true" className="size-5 text-status-warning" /> : <Moon aria-hidden="true" className="size-5" />}<span className="sr-only">{theme === 'dark' ? themeLight : themeDark}</span></Button></div>
         <div className="flex shrink-0 items-center gap-2">
           {showSearch ? <><Button className="hidden h-11 w-[19rem] justify-start rounded-lg text-content-muted xl:flex" onClick={() => setSearchOpen(true)} type="button" variant="outline"><Search aria-hidden="true" className="me-2 size-5" /><span className="truncate">{search.placeholder}</span></Button><Button aria-label={search.label} className="xl:hidden" onClick={() => setSearchOpen(true)} size="icon" type="button" variant="outline"><Search aria-hidden="true" className="size-5" /></Button></> : null}
-          <Button asChild aria-label={search.label} size="icon" variant="ghost"><a href={notificationsHref}><Bell aria-hidden="true" className="size-5" /></a></Button>
+          {canShowNotifications ? <NotificationIndicator key={account?.name} locale={locale} href={notificationsHref} /> : null}
           <Button asChild className="hidden sm:inline-flex" variant="ghost"><a aria-label={switchLabel} href={languageHref}>{switchTarget}</a></Button>
           <Button aria-label={themeLabel} aria-pressed={theme === 'dark'} className="md:hidden" onClick={toggleTheme} size="icon" type="button" variant="ghost">{theme === 'dark' ? <Sun aria-hidden="true" className="size-5" /> : <Moon aria-hidden="true" className="size-5" />}</Button>
-          {account ? <div className="hidden items-center gap-2 border-s border-line-subtle ps-3 sm:flex"><span className="grid size-9 place-items-center rounded-lg bg-brand/10 text-xs font-semibold text-content-strong">{account.initials}</span><span className="max-w-28 truncate text-sm font-medium">{account.name}</span></div> : null}
+          {account ? <div className="hidden items-center gap-3 border-s border-line-subtle/50 ps-4 sm:flex"><span className="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-brand/20 to-brand/5 shadow-inner text-sm font-bold text-brand">{account.initials}</span><span className="max-w-28 truncate text-sm font-semibold">{account.name}</span></div> : null}
         </div>
       </div>
     </header>

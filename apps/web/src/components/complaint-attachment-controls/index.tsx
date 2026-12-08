@@ -49,6 +49,20 @@ export function ComplaintAttachmentControls({
     return () => { active = false; };
   }, [complaintId]);
 
+  useEffect(() => {
+    if (!complaintId) return;
+    const hasPending = items.some((item) => item.scanStatus === 'PENDING' || item.scanStatus === 'pending');
+    if (!hasPending) return;
+
+    const timer = setTimeout(() => {
+      void listStaffComplaintAttachments(complaintId).then((result) => {
+        if (result.ok) setItems(result.data.items);
+      });
+    }, 2000);
+
+    return () => clearTimeout(timer);
+  }, [complaintId, items]);
+
   const preview = items.length ? items : previewItems(attachmentState, t.values.file);
   const scanState = scanBadge(preview[0]?.scanStatus ?? attachmentState);
   const visibleState = state === 'uploading' ? 'loading' : state === 'uploaded' || state === 'downloaded' ? undefined : state;
@@ -107,7 +121,7 @@ export function ComplaintAttachmentControls({
       <form className="mt-3 grid gap-2" onSubmit={upload}>
         <div className="grid gap-1 text-sm font-medium">
           <Label htmlFor="complaint-detail-attachment">{t.attachmentActions.upload}</Label>
-          <LocalizedFileInput accept=".jpg,.jpeg,.png,.webp,.pdf,.mp3,.wav,.ogg,.mp4,.mov,.webm,image/jpeg,image/png,image/webp,application/pdf,audio/mpeg,audio/wav,audio/ogg,video/mp4,video/quicktime,video/webm" id="complaint-detail-attachment" locale={locale} onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+          <LocalizedFileInput accept=".jpg,.jpeg,image/jpeg" id="complaint-detail-attachment" locale={locale} onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
         </div>
         <Button disabled={!complaintId || state === 'uploading'} type="submit" variant="outline">{t.attachmentActions.upload}</Button>
       </form>

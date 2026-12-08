@@ -15,7 +15,7 @@ export type PortalComplaintRequestDto = {
   customerName: string;
   customerPhone: string;
   categoryId?: string | null;
-  subcategoryId?: string | null;
+  departmentId?: string | null;
   description: string;
   incidentAt: string;
   branchId?: string | null;
@@ -24,39 +24,48 @@ export type PortalComplaintRequestDto = {
   manualTriage?: boolean;
   vehicleRelated?: boolean;
   vehicleVin?: string | null;
+  odometer?: number | null;
   vehicleId?: string | null;
   vehiclePlate?: string | null;
   vehicleBrand?: string | null;
   vehicleModel?: string | null;
   vehicleModelYear?: number | null;
-  departmentId?: string | null;
+
   attachments?: PortalAttachmentRequestDto[];
+  customFields?: Record<string, unknown>;
 };
 
 export function parsePortalComplaintBody(body: unknown): PortalComplaintRequestDto {
   const input = objectBody(body);
   const attachments = attachmentList(input.attachments);
-  const manualTriage = input.manualTriage === true;
+  const phone = builtinText(input.customerPhone, 'customerPhone');
+  if (phone && !/^\+?[\d\s()\-]{7,20}$/.test(phone)) throw invalid('customerPhone', 'Invalid phone.');
+  const vin = optionalText(input.vehicleVin, 'vehicleVin');
+  if (vin && !/^[A-HJ-NPR-Z0-9]{17}$/i.test(vin)) throw invalid('vehicleVin', 'Invalid VIN.');
+  const incidentAt = builtinText(input.incidentAt, 'incidentAt');
+  if (incidentAt && !Number.isFinite(Date.parse(incidentAt))) throw invalid('incidentAt', 'Invalid date.');
   return {
-    customerName: requiredText(input.customerName, 'customerName'),
-    customerPhone: requiredText(input.customerPhone, 'customerPhone'),
-    categoryId: manualTriage ? optionalText(input.categoryId, 'categoryId') : requiredText(input.categoryId, 'categoryId'),
-    subcategoryId: manualTriage ? optionalText(input.subcategoryId, 'subcategoryId') : requiredText(input.subcategoryId, 'subcategoryId'),
-    description: requiredText(input.description, 'description'),
-    incidentAt: requiredText(input.incidentAt, 'incidentAt'),
-    branchId: manualTriage ? optionalText(input.branchId, 'branchId') : requiredText(input.branchId, 'branchId'),
-    subject: requiredText(input.subject, 'subject'),
-    severity: manualTriage ? optionalEnum(input.severity, ComplaintSeverity, 'severity') : enumValue(input.severity, ComplaintSeverity, 'severity'),
-    ...(manualTriage ? { manualTriage } : {}),
-    vehicleRelated: input.vehicleRelated === true,
-    vehicleVin: optionalText(input.vehicleVin, 'vehicleVin'),
-    vehicleId: optionalText(input.vehicleId, 'vehicleId'),
+    customerName: builtinText(input.customerName, 'customerName'),
+    customerPhone: phone,
+    categoryId: null,
+    departmentId: null,
+    description: builtinText(input.description, 'description'),
+    incidentAt,
+    branchId: null,
+    subject: '',
+    severity: null,
+    manualTriage: true,
+    vehicleRelated: true,
+    vehicleVin: vin?.toUpperCase() ?? null,
+    vehicleBrand: builtinText(input.vehicleBrand, 'vehicleBrand'),
+    vehicleModel: builtinText(input.vehicleModel, 'vehicleModel'),
+    odometer: optionalNumber(input.odometer, 'odometer'),
+    vehicleId: null,
     vehiclePlate: optionalText(input.vehiclePlate, 'vehiclePlate'),
-    vehicleBrand: optionalText(input.vehicleBrand, 'vehicleBrand'),
-    vehicleModel: optionalText(input.vehicleModel, 'vehicleModel'),
     vehicleModelYear: optionalNumber(input.vehicleModelYear, 'vehicleModelYear'),
-    departmentId: optionalText(input.departmentId, 'departmentId'),
+
     ...(attachments.length ? { attachments } : {}),
+    ...(input.customFields === undefined ? {} : { customFields: objectBody(input.customFields) }),
   };
 }
 
@@ -78,8 +87,10 @@ function requiredText(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) {
     throw invalid(field, `${field} is required.`);
   }
+  if (!['contentBase64'].includes(field) && value.length > (field === 'description' ? 10000 : 200)) throw invalid(field, 'Value is too long.');
   return value.trim();
 }
+function builtinText(value: unknown, field: string) { return value === undefined || value === null || typeof value === 'string' && !value.trim() ? '' : requiredText(value, field); }
 
 function optionalText(value: unknown, field: string): string | null {
   if (value === undefined || value === null) {
@@ -93,7 +104,7 @@ function optionalNumber(value: unknown, field: string): number | null {
   if (value === undefined || value === null) {
     return null;
   }
-  if (typeof value === 'number' && Number.isInteger(value)) {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 10000000) {
     return value;
   }
   throw invalid(field, `${field} is invalid.`);

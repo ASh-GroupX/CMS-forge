@@ -46,7 +46,13 @@ test('portal submission route delegates parsed public request context', async ()
   assert.deepEqual(calls[0], {
     ...validBody(),
     customerName: 'Faisal Al-Otaibi',
-    branchId: 'branch_main',
+    branchId: null,
+    categoryId: null,
+    departmentId: null,
+    severity: null,
+    subject: '',
+    manualTriage: true,
+    odometer: null,
     correlationId: 'req_portal',
     ipAddress: '203.0.113.90',
     userAgent: 'node:test',
@@ -120,15 +126,16 @@ test('portal manual triage fills missing catalog IDs from active defaults', asyn
       calls.push(input);
       return { id: 'cmp_portal', referenceNumber: 'CMS-2026-MAIN-000011', status: ComplaintStatus.SUBMITTED };
     },
-  } as ComplaintsService, {
-    findManualTriageDefaults: async () => ({ branchId: 'branch_default', categoryId: 'cat_default', subcategoryId: 'subcat_default' }),
-  } as never, {} as never, {} as never);
+  } as ComplaintsService, {} as never, {} as never, {} as never, undefined, {
+    defaults: async () => ({ branchId: 'branch_default', departmentId: null, categoryId: 'cat_default' }),
+    publicDefaults: async () => null, recipients: async () => [],
+  } as never);
 
   const result = await service.submitComplaint({
     ...validBody(),
     branchId: null,
     categoryId: undefined,
-    subcategoryId: ' ',
+    departmentId: undefined,
     severity: undefined,
     manualTriage: true,
   } as never);
@@ -137,10 +144,12 @@ test('portal manual triage fills missing catalog IDs from active defaults', asyn
   assert.deepEqual(calls[0], {
     ...validBody(),
     branchId: 'branch_default',
+    departmentId: null,
     categoryId: 'cat_default',
-    subcategoryId: 'subcat_default',
     severity: ComplaintSeverity.MEDIUM,
     manualTriage: true,
+    subject: 'Faisal Al-Otaibi',
+    vehicleDataUnavailableReason: null,
     actorId: null,
     customerNumber: null,
     saveAsDraft: false,
@@ -247,10 +256,16 @@ test('portal submission route rejects invalid body before service call', async (
   });
 
   await assert.rejects(
-    controller.submitComplaint({ ...validBody(), customerPhone: ' ' }, request()),
+    controller.submitComplaint({ ...validBody(), customerPhone: 'not-a-phone' }, request()),
     (error: unknown) => error instanceof AppException && error.code === 'VALIDATION_FAILED',
   );
   assert.equal(called, false);
+});
+
+test('portal route permits configured optional make and model while rejecting negative odometer', async () => {
+  const controller = controllerWith({ submitComplaint: async () => ({ id: 'c', referenceNumber: 'CMS-1', status: ComplaintStatus.SUBMITTED }) });
+  assert.equal((await controller.submitComplaint({ ...validBody(), vehicleBrand: '', vehicleModel: '' }, request())).complaint.referenceNumber, 'CMS-1');
+  await assert.rejects(controller.submitComplaint({ ...validBody(), odometer: -1 }, request()), (error: unknown) => error instanceof AppException && error.fieldErrors.some((item) => item.field === 'odometer'));
 });
 
 test('portal submission route uses the portal rate limit guard', () => {
@@ -258,38 +273,33 @@ test('portal submission route uses the portal rate limit guard', () => {
   assert.deepEqual(guards.map((guard) => guard.name), ['PortalSubmissionRateLimitGuard']);
 });
 
-test('portal options route returns only public-safe catalog fields', async () => {
-  const controller = controllerWith({}, {
-    listPublic: async () => ({
-      branches: [{ id: 'branch_service', nameEn: 'Service Branch', nameAr: 'فرع الصيانة' }],
-      categories: [{ id: 'cat_engine', nameEn: 'Engine', nameAr: 'المحرك', parentId: 'cat_vehicle' }],
-      severities: [ComplaintSeverity.HIGH, ComplaintSeverity.LOW],
-    }),
-  });
-
+test('portal options route returns safe form defaults without routing or members', async () => {
+  const service = new PortalService({} as never, {} as never, {} as never, {} as never, undefined, { publicDefaults: async () => ({ phoneCountryCode: '+962', branch: { timezone: 'Asia/Amman' } }) } as never);
+  const controller = new PortalController(service, {} as never);
   const response = await controller.options();
-
-  assert.deepEqual(response, {
-    branches: [{ id: 'branch_service', nameEn: 'Service Branch', nameAr: 'فرع الصيانة' }],
-    categories: [{ id: 'cat_engine', nameEn: 'Engine', nameAr: 'المحرك', parentId: 'cat_vehicle' }],
-    severities: [ComplaintSeverity.HIGH, ComplaintSeverity.LOW],
-  });
-  assert.doesNotMatch(JSON.stringify(response), /department|staff|owner|code|branchScope/i);
+  assert.equal(response.phoneCountryCode, '+962');
+  assert.deepEqual(response.branches, []);
+  assert.deepEqual(response.categories, []);
+  assert.deepEqual(response.departments, []);
+  assert.ok(response.fieldRules.required.includes('vehicleModel'));
+  assert.doesNotMatch(JSON.stringify(response), /memberIds|userId|departmentId|branchId/);
 });
 
 test('public complaint options query omits departments and internal codes', async () => {
   const calls: Array<{ model: string; args: unknown }> = [];
   const service = new ComplaintFormOptionsService({
     branch: { findMany: async (args: unknown) => { calls.push({ model: 'branch', args }); return [{ id: 'branch_service', nameEn: 'Service Branch', nameAr: 'فرع الصيانة' }]; } },
-    category: { findMany: async (args: unknown) => { calls.push({ model: 'category', args }); return [{ id: 'cat_engine', nameEn: 'Engine', nameAr: 'المحرك', parentId: 'cat_vehicle' }]; } },
+    department: { findMany: async (args: unknown) => { calls.push({ model: 'department', args }); return [{ id: 'dep_service', nameEn: 'Service', nameAr: '???????', branchId: null }]; } },
+    category: { findMany: async (args: unknown) => { calls.push({ model: 'category', args }); return [{ id: 'cat_engine', nameEn: 'Engine', nameAr: 'المحرك', departmentId: 'dep_vehicle' }]; } },
   } as never);
 
   const response = await service.listPublic();
 
-  assert.deepEqual(calls.map((call) => call.model), ['branch', 'category']);
+  assert.deepEqual(calls.map((call) => call.model), ['branch', 'department', 'category']);
   assert.deepEqual((calls[0]?.args as { select: unknown }).select, { id: true, nameEn: true, nameAr: true });
-  assert.deepEqual((calls[1]?.args as { select: unknown }).select, { id: true, nameEn: true, nameAr: true, parentId: true });
-  assert.doesNotMatch(JSON.stringify(response), /department|code/i);
+  assert.deepEqual((calls[1]?.args as { select: unknown }).select, { id: true, nameEn: true, nameAr: true, branchId: true });
+  assert.deepEqual((calls[2]?.args as { select: unknown }).select, { id: true, nameEn: true, nameAr: true, departmentId: true, branchId: true });
+  assert.doesNotMatch(JSON.stringify(response), /code/i);
 });
 
 test('portal submission rate limit denies repeated phone/ip submissions and audits safely', async () => {
@@ -324,14 +334,13 @@ function validBody() {
     customerName: 'Faisal Al-Otaibi',
     customerPhone: '+966500000001',
     categoryId: 'cat_parent',
-    subcategoryId: 'cat_engine',
     description: 'Engine makes a knocking noise.',
     incidentAt: '2026-06-18T09:00:00.000Z',
     branchId: 'branch_main',
     subject: 'Engine noise',
     severity: ComplaintSeverity.HIGH,
     vehicleRelated: true,
-    vehicleVin: 'SEEDDEMO00001',
+    vehicleVin: '1HGCM82633A004352',
     vehiclePlate: 'ABC123',
     vehicleBrand: 'Nissan',
     vehicleModel: 'Patrol',

@@ -39,7 +39,7 @@ export class TasksController {
   @UseGuards(SessionAuthGuard, PermissionGuard)
   @Permissions('COMPLAINT_COMMENT_INTERNAL')
   async today(@Req() request: AuthenticatedRequest): Promise<EmployeeTodayResponseDto> {
-    return this.tasksService.employeeToday(principalUserId(request));
+    return this.tasksService.employeeToday(taskActor(requirePrincipal(request)));
   }
 
   @Get('sent-by-me')
@@ -51,20 +51,20 @@ export class TasksController {
 
   @Get('manager-rollup')
   @UseGuards(SessionAuthGuard, PermissionGuard, RbacGuard)
-  @Permissions('REPORT_VIEW')
+  @Permissions('TASK_VIEW_BRANCH')
   @BranchScoped()
   async managerRollup(@Req() request: AuthenticatedRequest): Promise<ManagerControlRoomResponseDto> {
     const principal = requirePrincipal(request);
-    return this.tasksService.managerControlRoom({ roleCode: principal.roleCode, branchId: principal.branchId });
+    return this.tasksService.managerControlRoom({ roleCode: principal.roleCode, branchId: principal.branchId, permissions: principal.permissions ?? [] });
   }
 
   @Get('promises')
   @UseGuards(SessionAuthGuard, PermissionGuard, RbacGuard)
-  @Permissions('REPORT_VIEW')
+  @Permissions('TASK_VIEW_BRANCH')
   @BranchScoped()
   async promises(@Req() request: AuthenticatedRequest): Promise<PromiseTrackerResponseDto> {
     const principal = requirePrincipal(request);
-    return this.tasksService.promiseTracker({ userId: principal.userId, roleCode: principal.roleCode, branchId: principal.branchId });
+    return this.tasksService.promiseTracker({ userId: principal.userId, roleCode: principal.roleCode, branchId: principal.branchId, permissions: principal.permissions ?? [] });
   }
 
   @Get('related-records')
@@ -158,6 +158,15 @@ export class TasksController {
     return this.boardService!.move(parseMoveTaskBody(id, body), taskActor(requirePrincipal(request)), auditContext(request));
   }
 
+  @Post(':id/claim')
+  @UseGuards(SessionAuthGuard, PermissionGuard, CsrfGuard)
+  @Permissions('COMPLAINT_COMMENT_INTERNAL')
+  async claim(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
+    return {
+      task: await this.tasksService.claimForActor(id, taskActor(requirePrincipal(request)), auditContext(request)),
+    };
+  }
+
   @Patch(':id')
   @UseGuards(SessionAuthGuard, PermissionGuard, CsrfGuard)
   @Permissions('COMPLAINT_COMMENT_INTERNAL')
@@ -169,6 +178,12 @@ export class TasksController {
         auditContext(request),
       ),
     };
+  }
+
+  @Delete(':id')
+  @UseGuards(SessionAuthGuard, CsrfGuard)
+  async delete(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
+    return this.tasksService.deleteForActor(id, taskActor(requirePrincipal(request)), auditContext(request));
   }
 }
 

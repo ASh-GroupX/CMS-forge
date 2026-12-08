@@ -6,7 +6,9 @@ type Domain =
   | 'caseLifecycleStatus'
   | 'caseType'
   | 'complaintStatus'
+  | 'complaintType'
   | 'dealStage'
+  | 'internalTicketStatus'
   | 'reportDeliveryStatus'
   | 'severity'
   | 'slaState'
@@ -35,14 +37,26 @@ const labels: Record<Locale, LabelMap> = {
     },
     complaintStatus: {
       DRAFT: 'Draft',
-      SUBMITTED: 'Submitted',
-      MANAGER_REVIEW: 'Manager review',
-      BRANCH_REVIEW: 'Branch review',
-      IN_PROGRESS: 'In progress',
-      RESOLVED: 'Resolved',
+      SUBMITTED: 'Open',
+      MANAGER_REVIEW: 'Under Review',
+      BRANCH_REVIEW: 'Assigned',
+      IN_PROGRESS: 'In Progress',
+      RESOLVED: 'Resolution Pending',
+      COMPLETED: 'Completed',
       CLOSED: 'Closed',
       REOPENED: 'Reopened',
       REJECTED: 'Rejected',
+    },
+    complaintType: {
+      COMPLAINT: 'Complaint',
+      ACTION_REQUEST: 'Action Request',
+      CALL_BACK_REQUEST: 'Call Back Request',
+      SERVICE_VISIT_REQUEST: 'Service Visit Request',
+      FOLLOW_UP_REQUEST: 'Follow-up Request',
+      INFORMATION_REQUEST: 'Information Request',
+      INQUIRY: 'Inquiry',
+      SUGGESTION: 'Suggestion',
+      FEEDBACK: 'Feedback',
     },
     caseLifecycleStatus: {
       DRAFT: 'Draft',
@@ -67,6 +81,17 @@ const labels: Record<Locale, LabelMap> = {
       DELIVERY: 'Delivery',
       POST_DELIVERY: 'Post-delivery',
     },
+    internalTicketStatus: {
+      PENDING_APPROVAL: 'Pending Approval',
+      NEW: 'Sent',
+      ASSIGNED: 'Assigned',
+      IN_PROGRESS: 'In Progress',
+      WAITING: 'Waiting',
+      RESOLVED: 'Completed',
+      CLOSED: 'Closed',
+      REJECTED: 'Rejected',
+      TRANSFERRED: 'Transferred',
+    },
     reportDeliveryStatus: {
       DELIVERED: 'Available now',
       DEFERRED: 'Deferred',
@@ -82,7 +107,7 @@ const labels: Record<Locale, LabelMap> = {
     slaState: {
       ON_TRACK: 'On track',
       WARNING: 'Warning',
-      BREACHED: 'Breached',
+      BREACHED: 'Escalated',
       CLOSED: 'Closed',
     },
     taskStatus: {
@@ -117,7 +142,7 @@ const labels: Record<Locale, LabelMap> = {
       deal_details_updated: 'تم تحديث التفاصيل',
       deal_stage_advanced: 'تم التقديم',
       deal_blocker_set: 'تم تعيين عائق',
-      deal_blocker_cleared: 'تم مسح العائق',
+      deal_blocker_cleared: 'تمت إزالة العائق',
     },
     blockerReason: {
       BLOCKED: 'عالق',
@@ -130,14 +155,26 @@ const labels: Record<Locale, LabelMap> = {
     },
     complaintStatus: {
       DRAFT: 'مسودة',
-      SUBMITTED: 'مقدمة',
-      MANAGER_REVIEW: 'مراجعة المدير',
-      BRANCH_REVIEW: 'مراجعة الفرع',
-      IN_PROGRESS: 'قيد المعالجة',
-      RESOLVED: 'تم الحل',
+      SUBMITTED: 'مفتوحة',
+      MANAGER_REVIEW: 'قيد المراجعة',
+      BRANCH_REVIEW: 'مُسندة للفرع',
+      IN_PROGRESS: 'قيد التنفيذ',
+      RESOLVED: 'بانتظار اعتماد الحل',
+      COMPLETED: 'مكتملة',
       CLOSED: 'مغلقة',
       REOPENED: 'أعيد فتحها',
       REJECTED: 'مرفوضة',
+    },
+    complaintType: {
+      COMPLAINT: 'شكوى',
+      ACTION_REQUEST: 'طلب إجراء',
+      CALL_BACK_REQUEST: 'طلب اتصال',
+      SERVICE_VISIT_REQUEST: 'طلب زيارة صيانة',
+      FOLLOW_UP_REQUEST: 'طلب متابعة',
+      INFORMATION_REQUEST: 'طلب استعلام',
+      INQUIRY: 'استفسار',
+      SUGGESTION: 'اقتراح',
+      FEEDBACK: 'ملاحظات',
     },
     caseLifecycleStatus: {
       DRAFT: 'مسودة',
@@ -162,6 +199,17 @@ const labels: Record<Locale, LabelMap> = {
       DELIVERY: 'تسليم',
       POST_DELIVERY: 'ما بعد التسليم',
     },
+    internalTicketStatus: {
+      PENDING_APPROVAL: 'بانتظار الموافقة',
+      NEW: 'مرسلة',
+      ASSIGNED: 'مُسندة',
+      IN_PROGRESS: 'قيد التنفيذ',
+      WAITING: 'قيد الانتظار',
+      RESOLVED: 'تم الحل',
+      CLOSED: 'مكتملة ومغلقة',
+      REJECTED: 'مرفوضة',
+      TRANSFERRED: 'محوّلة',
+    },
     reportDeliveryStatus: {
       DELIVERED: 'متاح الآن',
       DEFERRED: 'مؤجل',
@@ -177,15 +225,15 @@ const labels: Record<Locale, LabelMap> = {
     slaState: {
       ON_TRACK: 'ضمن الوقت',
       WARNING: 'تنبيه',
-      BREACHED: 'متأخرة',
+      BREACHED: 'مصعدة',
       CLOSED: 'مغلقة',
     },
     taskStatus: {
       OPEN: 'مفتوحة',
-      ['TO' + 'DO']: 'قيد الانتظار',
+      ['TO' + 'DO']: 'قائمة المهام',
       IN_PROGRESS: 'قيد التنفيذ',
-      WAITING: 'بانتظار',
-      BLOCKED: 'عالقة',
+      WAITING: 'قيد الانتظار',
+      BLOCKED: 'متوقفة بسبب عائق',
       DONE: 'تمت',
       CANCELLED: 'ملغاة',
     },
@@ -201,7 +249,7 @@ const labels: Record<Locale, LabelMap> = {
       STATUS: 'حالة',
       SYSTEM: 'النظام',
       TASK: 'مهمة',
-      TASK_COMMENT: 'ملاحظة مهمة',
+      TASK_COMMENT: 'تعليق على المهمة',
       TASK_STATUS: 'حالة المهمة',
       WORKFLOW: 'سير العمل',
     },
@@ -218,7 +266,9 @@ export const blockerReasonLabel = (locale: Locale, code: string | null | undefin
 export const caseLifecycleStatusLabel = (locale: Locale, code: string | null | undefined) => domainLabel(locale, 'caseLifecycleStatus', code);
 export const caseTypeLabel = (locale: Locale, code: string | null | undefined) => domainLabel(locale, 'caseType', code);
 export const complaintStatusLabel = (locale: Locale, code: string | null | undefined) => domainLabel(locale, 'complaintStatus', code);
+export const complaintTypeLabel = (locale: Locale, code: string | null | undefined) => domainLabel(locale, 'complaintType', code);
 export const dealStageLabel = (locale: Locale, code: string | null | undefined) => domainLabel(locale, 'dealStage', code);
+export const internalTicketStatusLabel = (locale: Locale, code: string | null | undefined) => domainLabel(locale, 'internalTicketStatus', code);
 export const reportDeliveryStatusLabel = (locale: Locale, code: string | null | undefined) => domainLabel(locale, 'reportDeliveryStatus', code);
 export const severityLabel = (locale: Locale, code: string | null | undefined) => domainLabel(locale, 'severity', code);
 export const slaStateLabel = (locale: Locale, code: string | null | undefined) => domainLabel(locale, 'slaState', code);

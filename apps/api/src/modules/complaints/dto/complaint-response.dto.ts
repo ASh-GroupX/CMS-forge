@@ -13,12 +13,19 @@ export type ComplaintQueueItemDto = {
   displayTimeZone: string;
   ownerId: string | null;
   ownerName: string | null;
+  ownerNameAr?: string | null;
+  ownerPhone?: string | null;
+  backupOfficerId?: string | null;
+  backupOfficerName?: string | null;
+  backupOfficerNameAr?: string | null;
   assignedDepartmentId: string | null;
   assignedDepartmentName: string | null;
   assignedDepartmentNameAr: string | null;
   slaState: 'ON_TRACK' | 'WARNING' | 'BREACHED' | 'CLOSED';
   slaDueAt: string | null;
   slaStage: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
   slaPercentElapsed: number | null;
   nextAction: string | null;
   createdAt: string;
@@ -86,10 +93,16 @@ export type ComplaintVehicleDetailDto = {
 };
 
 export type ComplaintDetailDto = ComplaintQueueItemDto & {
+  portalAnswers?: Array<{ key: string; labelEn: string; labelAr: string; value: string | number | boolean | null }>;
+  submittedVehicle?: { make: string; model: string; vin: string | null } | null;
   categoryId: string;
   categoryName: string;
   categoryNameAr: string;
   description: string;
+  descriptionAr?: string | null;
+  type?: string;
+  templateId?: string | null;
+  templateData?: any;
   incidentAt: string | null;
   customer: ComplaintCustomerDetailDto;
   vehicle: ComplaintVehicleDetailDto | null;
@@ -99,9 +112,35 @@ export type ComplaintDetailDto = ComplaintQueueItemDto & {
   vehicleSource: DataSourceDto | null;
   manualVehicle: boolean;
   vehicleDataUnavailableReason: string | null;
+  channel: string | null;
+  customerType: string | null;
+  lastServiceDate: string | null;
+  odometer: number | null;
+  warrantyActive: boolean | null;
+  salesAdvisorName: string | null;
+  rootCauseCategory: string | null;
+  repeatCustomer: boolean | null;
+  alternativeCarProvided?: boolean;
+  backupOfficerId?: string | null;
+  backupOfficerName?: string | null;
+  backupOfficerPhone?: string | null;
+  collaboratorId?: string | null;
+  collaboratorName?: string | null;
+  collaboratorPhone?: string | null;
+  isJustified?: boolean | null;
+  satisfactionStatus?: string | null;
+  investigationNotes?: string | null;
+  investigationAuthor?: { name: string; nameAr: string } | null;
+  investigatedAt?: string | null;
   statusHistory: ComplaintStatusTimelineItemDto[];
   caseSummary: ComplaintCaseSummaryDto | null;
   allowedActions: ComplaintTransitionAction[];
+  canDelete?: boolean;
+  createdBy: { name: string; nameAr: string; phone?: string | null } | null;
+  createdById?: string | null;
+  departmentId?: string | null;
+  approvedBy: { name: string; nameAr: string; phone?: string | null } | null;
+  assignedBy: { name: string; nameAr: string; departmentName?: string; departmentNameAr?: string; phone?: string | null } | null;
 };
 
 export type ComplaintDetailResponseDto = {

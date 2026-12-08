@@ -1,7 +1,10 @@
 export type StaffSessionPrincipal = {
   sessionId: string;
   userId: string;
-  email: string;
+  email: string | null;
+  phone?: string | null | undefined;
+  viewMode?: string | null | undefined;
+  allowedNavKeys?: string[] | undefined;
   nameEn: string;
   nameAr: string;
   roleCode: string;
@@ -10,6 +13,8 @@ export type StaffSessionPrincipal = {
   branchName: string | null;
   branchNameAr: string | null;
   branchTimezone: string | null;
+  departmentId?: string | null | undefined;
+  departmentName?: string | null | undefined;
 };
 
 type AuthMeResponse = { user?: Partial<StaffSessionPrincipal> };
@@ -49,7 +54,7 @@ function principalFrom(body: AuthMeResponse): StaffSessionPrincipal | null {
   if (
     typeof user?.sessionId !== 'string' ||
     typeof user.userId !== 'string' ||
-    typeof user.email !== 'string' ||
+    (user.email !== null && user.email !== undefined && typeof user.email !== 'string') ||
     typeof user.nameEn !== 'string' ||
     typeof user.nameAr !== 'string' ||
     typeof user.roleCode !== 'string'
@@ -60,7 +65,10 @@ function principalFrom(body: AuthMeResponse): StaffSessionPrincipal | null {
   return {
     sessionId: user.sessionId,
     userId: user.userId,
-    email: user.email,
+    email: typeof user.email === 'string' ? user.email : null,
+    phone: typeof user.phone === 'string' ? user.phone : null,
+    viewMode: typeof user.viewMode === 'string' ? user.viewMode : null,
+    allowedNavKeys: Array.isArray(user.allowedNavKeys) ? user.allowedNavKeys.filter((k): k is string => typeof k === 'string') : undefined,
     nameEn: user.nameEn,
     nameAr: user.nameAr,
     roleCode: user.roleCode,
@@ -69,14 +77,57 @@ function principalFrom(body: AuthMeResponse): StaffSessionPrincipal | null {
     branchName: typeof user.branchName === 'string' ? user.branchName : null,
     branchNameAr: typeof user.branchNameAr === 'string' ? user.branchNameAr : null,
     branchTimezone: typeof user.branchTimezone === 'string' ? user.branchTimezone : null,
+    departmentId: typeof user.departmentId === 'string' ? user.departmentId : null,
+    departmentName: typeof user.departmentName === 'string' ? user.departmentName : null,
   };
 }
 
 async function incomingCookieHeader(): Promise<string> {
   try {
-    const { cookies } = await import('next/headers');
-    return (await cookies()).toString();
+    const { headers } = await import('next/headers');
+    return (await headers()).get('cookie') ?? '';
   } catch {
     return '';
   }
 }
+
+export type UserDashboardCapabilities = {
+  canSeeCrm: boolean;
+  canSeeInternal: boolean;
+  isInternalOnly: boolean;
+  isCrmOnly: boolean;
+};
+
+export function resolveUserDashboardCapabilities(principal: StaffSessionPrincipal | null): UserDashboardCapabilities {
+  const viewMode = principal?.viewMode;
+  const allowed = principal?.allowedNavKeys;
+
+  let canSeeCrm = true;
+  let canSeeInternal = true;
+
+  if (viewMode === 'INTERNAL_TICKETS') {
+    canSeeCrm = false;
+    canSeeInternal = true;
+  } else if (viewMode === 'CRM') {
+    canSeeCrm = true;
+    canSeeInternal = false;
+  } else if (viewMode === 'CUSTOM' && Array.isArray(allowed) && allowed.length > 0) {
+    const hasCrm = allowed.includes('complaints') || allowed.includes('customers');
+    const hasInternal = allowed.includes('internalTickets');
+    if (hasInternal && !hasCrm) {
+      canSeeCrm = false;
+      canSeeInternal = true;
+    } else if (hasCrm && !hasInternal) {
+      canSeeCrm = true;
+      canSeeInternal = false;
+    }
+  }
+
+  return {
+    canSeeCrm,
+    canSeeInternal,
+    isInternalOnly: canSeeInternal && !canSeeCrm,
+    isCrmOnly: canSeeCrm && !canSeeInternal,
+  };
+}
+

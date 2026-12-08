@@ -420,6 +420,45 @@ External systems are connected through backend adapters with stable internal int
 minimum: L2
 commands:
 - npm run test:api -- integrations
+
+### REQ-INT-DATA-001: Scoped read-only system data API
+type: security-contract
+lane: T2_STANDARD
+risk: high
+priority: must
+status: active
+
+Authorized administrators can provision revocable, read-only credentials for
+external systems to retrieve explicitly scoped customer, complaint, task,
+internal-ticket, and service-appointment records. Each credential has explicit resource scopes and
+branch scope. Credentials are shown only once, stored only as a cryptographic
+hash, and can be revoked by an authorized administrator.
+
+The external feed uses bounded cursor pagination and explicit response field
+projections. It must never expose passwords, session/reset tokens, API key hashes
+or secrets, audit/security logs, provider credentials, internal-only comments or
+notes, or attachments. Customer contact data is available only under the explicit
+customer read scope. All branch and resource authorization is derived from the
+stored integration credential; request filters may only narrow that scope.
+Feed queries run through the deployed API's Prisma connection to the PostgreSQL
+database configured for that deployment. Data is read at request time from that
+database, and schema changes use the deployment migration workflow.
+
+#### Acceptance Criteria
+- AC1 [must] Only administrators with `INTEGRATIONS_MANAGE` can create, list, or revoke integration data credentials.
+- AC2 [must] A credential secret is returned once at creation; only its hash is persisted and responses never return hashes or secrets later.
+- AC3 [must] Read requests accept only active read-only credentials and enforce their stored resource and branch scopes.
+- AC4 [must] Resource responses use explicit field projections, omit internal-only notes/comments and audit/security data, and cap page size at 100.
+- AC5 [must] Key creation/revocation and each data page read an audit event containing actor/key, resource, branch scope, and row count without record content or credential material.
+- AC6 [must] OpenAPI documents every endpoint, bearer-key auth, resource scopes, pagination, and auth/validation errors.
+- AC7 [must] The deployed API reads feed records from its configured PostgreSQL database at request time using the server-side Prisma connection.
+- AC8 [must] The admin hub lets an authorized signed-in administrator create, copy once, list, test, and revoke integration keys without a separate password prompt. It shows resource and branch scopes, hides previously issued secrets, and never displays exported record contents in the key test result.
+
+#### Proof Requirements
+minimum: L2
+commands:
+- npm run test:api -- integrations
+- npm run openapi:check
 - npm run test:api -- notifications
 
 ### ARCH-FILES-001: Secure attachment storage
@@ -1159,6 +1198,95 @@ minimum: L2
 commands:
 - npm run test:api -- portal.tracking
 - npm run test:e2e -- customer-portal-track
+
+### REQ-BOOK-LANE-001: Service-center booking lanes
+type: functional
+lane: T2_STANDARD
+risk: high
+priority: must
+status: active
+source: approved user change request, 2026-11-14
+
+A service center can contain multiple independently capacity-limited booking
+lanes. Lanes are not branches: they share the service center, calendar, and
+staff scope while appearing as adjacent operational columns. Admin configures
+bilingual lane names, display order, active state, and daily, hourly, and slot
+limits. Every appointment belongs to one active lane and the backend enforces
+that lane's capacity for create and reschedule operations.
+
+#### Acceptance Criteria
+- AC1 [must] Admin can create and update lanes within a service center, including English/Arabic name, order, active state, max per day, max per hour, and max per slot.
+- AC2 [must] Lane configuration writes an append-only CONFIG audit in the same transaction and rejects non-Admin writes.
+- AC3 [must] Booking and rescheduling require an active lane owned by the selected service center; lane daily/hourly/slot limits are enforced by the backend.
+- AC4 [must] The day timeline renders active lanes next to each other within their service center and shows lane-specific capacity and appointments.
+- AC5 [must] Existing appointments migrate without loss to an active General lane for their service center.
+- AC6 [must] Admin and booking UI support English LTR, Arabic RTL, keyboard access, and responsive layouts.
+
+#### Proof Requirements
+minimum: L3
+commands:
+- npm run test:api -- service-bookings
+- npm run test:booking-timeline:browser
+- npm run openapi:check
+
+### REQ-BOOK-CALENDAR-001: Service-center booking date closures
+type: functional
+lane: T2_STANDARD
+risk: high
+priority: must
+status: active
+source: approved user change request, 2026-11-19
+
+Admin can close booking for a specific date or inclusive date range in one service
+center, such as a holiday week. A closure overrides recurring weekly opening hours.
+Existing appointments remain visible and are not cancelled automatically.
+
+#### Acceptance Criteria
+- AC1 [must] Admin can see closures on a calendar, add an inclusive date range with a reason, and reopen it.
+- AC2 [must] Backend rejects new bookings and reschedules on closed dates, and slot availability and next available suggestions exclude them.
+- AC3 [must] Writes require the Admin server session and CSRF, and append a CONFIG audit entry in the same transaction.
+- AC4 [must] Admin UI works in English LTR and Arabic RTL with keyboard access and loading, empty, error, success, and conflict states.
+
+#### Proof Requirements
+minimum: L3
+commands:
+- npm run test:api -- service-bookings
+- npm run openapi:check
+- npm run typecheck
+- npm run lint
+- npm run test:booking-timeline:browser
+- npm run test:booking-closures:browser
+
+### REQ-BOOK-SMS-001: Service appointment SMS reminders
+type: integration-contract
+lane: T2_STANDARD
+risk: medium
+priority: must
+status: active
+source: approved user change request, 2026-11-09
+
+Admins can configure an optional SMS reminder for service appointments. The
+reminder is sent to the appointment customer before the booked service time,
+using its Asia/Amman local date and time, defaulting to 24 hours and allowing
+the Admin to choose a different lead time.
+The Admin controls message text and sender number. The message may use safe
+appointment placeholders such as customer name, appointment date/time, service
+center, maintenance type, and booking reference. Provider credentials remain
+server-side. Until a live provider is configured, local behavior uses the
+in-memory SMS adapter and must be clearly identified as a test delivery.
+
+#### Acceptance Criteria
+- AC1 [must] Admin can enable/disable reminders and configure message text, sender number, and lead time in hours.
+- AC2 [must] New and rescheduled appointments receive one reminder at the configured time before service; cancellation or rescheduling invalidates the old reminder.
+- AC3 [must] Delivery is idempotent, status is observable, and provider failure is recorded without logging customer message contents or credentials.
+- AC4 [must] The feature is testable without a live SMS API using the in-memory adapter.
+- AC5 [must] Admin UI supports English LTR and Arabic RTL; authorization and actor identity come from the server session.
+
+#### Proof Requirements
+minimum: L2
+commands:
+- npm run test:api -- service-bookings
+- npm run openapi:check
 
 ### REQ-NOTIFY-001: Notification templates and dispatch
 type: functional

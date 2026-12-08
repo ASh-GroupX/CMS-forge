@@ -1,9 +1,34 @@
-export type ComplaintFormOption = { id: string; code: string; nameEn: string; nameAr: string; parentId?: string | null };
+export type ComplaintFormOption = {
+  id: string;
+  code: string;
+  nameEn: string;
+  nameAr: string;
+  departmentId?: string | null;
+  branchId?: string | null;
+  parentId?: string | null;
+};
+
+export type StaffUserOption = {
+  id: string;
+  nameEn: string;
+  nameAr: string;
+  email: string | null;
+  phone?: string | null;
+  departmentId: string | null;
+  branchId: string | null;
+  roleCode: string;
+};
+
 export type ComplaintFormOptions = {
+  carModels?: import('../../../../packages/contracts/src/portal-form').BookingCarOption[];
   branches: ComplaintFormOption[];
   categories: ComplaintFormOption[];
-  departments: ComplaintFormOption[];
+  departments: Array<ComplaintFormOption & { branchId: string | null }>;
   severities: Array<'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'>;
+  types: string[];
+  rootCauses?: Array<{ id: string; nameEn: string; nameAr: string; order: number; complaintType?: string | null }>;
+  salesAdvisors?: Array<{ id: string; nameEn: string; nameAr: string; order: number }>;
+  users?: StaffUserOption[];
 };
 
 const STAFF_SESSION_COOKIE = 'cms_staff_session';
@@ -36,8 +61,8 @@ function hasStaffSessionCookie(cookieHeader: string): boolean {
 
 async function incomingCookieHeader(): Promise<string> {
   try {
-    const { cookies } = await import('next/headers');
-    return (await cookies()).toString();
+    const { headers } = await import('next/headers');
+    return (await headers()).get('cookie') ?? '';
   } catch {
     return '';
   }

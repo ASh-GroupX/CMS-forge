@@ -1,5 +1,6 @@
+import { PortalIntakeService } from '../portal-intake/portal-intake.service.js';
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { ComplaintSeverity, ComplaintStatus, ComplaintTransitionAction, ComplaintTransitionRequestSource, RoleCode } from '@prisma/client';
+import { ComplaintSeverity, ComplaintStatus, ComplaintTransitionAction, ComplaintTransitionRequestSource, RoleCode, type Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AuditService } from '../../core/audit.service.js';
 import { AppException } from '../../core/http-kernel.js';
@@ -18,74 +19,89 @@ import { complaintCreatedAudit, createComplaintData, isReferenceConflict, refere
 import { complaintCorrectionAudit, complaintCorrectionData, correctionConflictError } from './complaint-correction.js';
 import type { ApplyComplaintCorrectionInput, ApplyComplaintCorrectionResult } from './complaint-correction.js';
 import { detailItem, queueItem, reportItem, searchItem, shouldMask } from './complaint-read-models.js';
+import { exportComplaintEventsPage, exportComplaintPage, exportPortalComplaintCustomerPage } from './complaint-external-export.js';
 import { timelineItems } from './complaint-timeline.js';
 import { queueComplaintCreationSideEffects, queueWorkflowSideEffects } from './complaint-workflow-side-effects.js';
 import { ComplaintsRepository } from './complaints.repository.js';
 import type { ComplaintReportFilter, ComplaintStatusRecord, DataSource, PortalVerificationTargetRecord } from './complaints.repository.js';
 import type { ComplaintCaseSummaryDto, ComplaintDetailDto, ComplaintQueueItemDto, ComplaintTimelineItemDto } from './dto/complaint-response.dto.js';
 import { actorCanSeeAction, assertActorCanApplyTransition, assertVehicleClosureAllowed, ASSIGNMENT_ACTIONS, invalidTransitionError, recordWorkflowRoleForbidden, roleForbiddenError, statusUpdateData, validateRequiredTransitionData, workflowAuditInput } from './complaint-transition.rules.js';
-export type ValidateComplaintTransitionInput = { fromStatus: ComplaintStatus; action: ComplaintTransitionAction; actorRole: RoleCode };
+export type ValidateComplaintTransitionInput = { fromStatus: ComplaintStatus; action: ComplaintTransitionAction; actorRole: string; actorPermissions?: string[] };
 export type ComplaintTransitionDecision = ValidateComplaintTransitionInput & { toStatus: ComplaintStatus };
 export type ApplyComplaintTransitionInput = ValidateComplaintTransitionInput & {
-  complaintId: string; actorId?: string | null; requestSource: ComplaintTransitionRequestSource;
+  complaintId: string; actorId?: string | null; actorDepartmentId?: string | null; requestSource: ComplaintTransitionRequestSource;
   reason?: string | null; targetBranchId?: string | null; targetDepartmentId?: string | null; ownerId?: string | null;
   resolutionType?: string | null; resolutionSummary?: string | null; customerCommunicationStatus?: string | null;
   vehicleDataUnavailableReason?: string | null;
+  isJustified?: boolean | null; satisfactionStatus?: string | null; investigationNotes?: string | null;
   correlationId?: string | null; ipAddress?: string | null; userAgent?: string | null;
 };
 export type ApplyComplaintTransitionResult = ComplaintTransitionDecision & { complaintId: string };
-
 export type CreateInternalComplaintInput = {
   customerName: string; customerPhone?: string | null; customerNumber?: string | null; customerSource?: DataSource | null; categoryId: string;
-  subcategoryId: string; description: string; incidentAt: Date | string; branchId: string; subject: string;
-  severity: ComplaintSeverity; vehicleRelated?: boolean; vehicleVin?: string | null; vehicleId?: string | null;
+  description: string; incidentAt: Date | string; branchId: string; subject: string;
+  severity: ComplaintSeverity; type?: string; vehicleRelated?: boolean; vehicleVin?: string | null; vehicleId?: string | null;
   vehiclePlate?: string | null; vehicleBrand?: string | null; vehicleModel?: string | null; vehicleModelYear?: number | null;
+  channel?: string | null; customerType?: string | null; lastServiceDate?: Date | null; odometer?: number | null;
+  warrantyActive?: boolean | null; salesAdvisorName?: string | null; rootCauseCategory?: string | null; repeatCustomer?: boolean | null;
   vehicleSource?: DataSource | null; vehicleDataUnavailableReason?: string | null;
-  departmentId?: string | null; saveAsDraft?: boolean;
+  departmentId?: string | null; ownerId?: string | null; backupOfficerId?: string | null; collaboratorId?: string | null; alternativeCarProvided?: boolean; saveAsDraft?: boolean;
   actorId?: string | null; requestSource?: ComplaintTransitionRequestSource; correlationId?: string | null; ipAddress?: string | null; userAgent?: string | null;
-  manualTriage?: boolean;
+  manualTriage?: boolean; templateId?: string | null; templateData?: any; portalData?: Prisma.InputJsonValue;
 };
-
 export type ComplaintCreationResult = { id: string; referenceNumber: string; status: ComplaintStatus };
 
-export type ComplaintQueueFilter = { branchId?: string | null; role?: RoleCode | null };
+export type ComplaintQueueFilter = { branchId?: string | null; role?: string | null; userId?: string | null; userDepartmentId?: string | null; permissions?: string[]; departmentId?: string | null; direction?: 'RECEIVED' | 'SENT' | 'ALL' | null };
 export type ComplaintReportRow = { id: string; referenceNumber: string; branchId: string; categoryId: string; status: ComplaintStatus; severity: ComplaintSeverity; subject: string; ownerId: string | null; assignedDepartmentId: string | null; displayTimeZone: string; createdAt: string; updatedAt: string };
 export type ComplaintSearchInput = ComplaintReportFilter & { sla?: ComplaintQueueItemDto['slaState'] | null };
 export type ComplaintSearchRow = ComplaintQueueItemDto & { categoryId: string; customerName: string; customerPhone: string; customerIdentifier: string | null };
 
-type WorkflowTransition = { fromStatus: ComplaintStatus; action: ComplaintTransitionAction; toStatus: ComplaintStatus; allowedRoles: readonly RoleCode[] };
+type WorkflowTransition = { fromStatus: ComplaintStatus; action: ComplaintTransitionAction; toStatus: ComplaintStatus; allowedRoles: readonly string[]; requiredPermission?: string };
 
-const MANAGER_ROLES = [RoleCode.CR_MANAGER, RoleCode.ADMIN] as const;
-const BRANCH_MANAGER_ROLES = [RoleCode.BRANCH_MANAGER, RoleCode.CR_MANAGER, RoleCode.ADMIN] as const;
-const OWNER_OR_BRANCH_MANAGER_ROLES = [RoleCode.CR_OFFICER, ...BRANCH_MANAGER_ROLES] as const;
 
 export const WORKFLOW_TRANSITIONS: readonly WorkflowTransition[] = [
-  transition(ComplaintStatus.DRAFT, ComplaintTransitionAction.SUBMIT, ComplaintStatus.SUBMITTED, [RoleCode.CR_OFFICER, RoleCode.CR_MANAGER, RoleCode.ADMIN, RoleCode.CUSTOMER_PORTAL]),
-  transition(ComplaintStatus.SUBMITTED, ComplaintTransitionAction.ACCEPT_INTAKE, ComplaintStatus.MANAGER_REVIEW, MANAGER_ROLES),
-  transition(ComplaintStatus.SUBMITTED, ComplaintTransitionAction.REJECT_AS_INVALID, ComplaintStatus.REJECTED, MANAGER_ROLES),
-  transition(ComplaintStatus.MANAGER_REVIEW, ComplaintTransitionAction.APPROVE_AND_ROUTE, ComplaintStatus.BRANCH_REVIEW, MANAGER_ROLES),
-  transition(ComplaintStatus.MANAGER_REVIEW, ComplaintTransitionAction.SEND_BACK, ComplaintStatus.DRAFT, MANAGER_ROLES),
-  transition(ComplaintStatus.MANAGER_REVIEW, ComplaintTransitionAction.REJECT_AS_INVALID, ComplaintStatus.REJECTED, MANAGER_ROLES),
-  transition(ComplaintStatus.BRANCH_REVIEW, ComplaintTransitionAction.ASSIGN_INVESTIGATION, ComplaintStatus.IN_PROGRESS, BRANCH_MANAGER_ROLES),
-  transition(ComplaintStatus.BRANCH_REVIEW, ComplaintTransitionAction.RESOLVE_DIRECTLY, ComplaintStatus.RESOLVED, BRANCH_MANAGER_ROLES),
-  transition(ComplaintStatus.BRANCH_REVIEW, ComplaintTransitionAction.REJECT_AFTER_REVIEW, ComplaintStatus.REJECTED, BRANCH_MANAGER_ROLES),
-  transition(ComplaintStatus.IN_PROGRESS, ComplaintTransitionAction.ADD_INVESTIGATION_UPDATE, ComplaintStatus.IN_PROGRESS, OWNER_OR_BRANCH_MANAGER_ROLES),
-  transition(ComplaintStatus.IN_PROGRESS, ComplaintTransitionAction.RESOLVE, ComplaintStatus.RESOLVED, OWNER_OR_BRANCH_MANAGER_ROLES),
-  transition(ComplaintStatus.IN_PROGRESS, ComplaintTransitionAction.REJECT_AFTER_INVESTIGATION, ComplaintStatus.REJECTED, BRANCH_MANAGER_ROLES),
-  transition(ComplaintStatus.RESOLVED, ComplaintTransitionAction.CLOSE, ComplaintStatus.CLOSED, BRANCH_MANAGER_ROLES),
-  transition(ComplaintStatus.RESOLVED, ComplaintTransitionAction.REJECT_RESOLUTION, ComplaintStatus.IN_PROGRESS, BRANCH_MANAGER_ROLES),
-  transition(ComplaintStatus.CLOSED, ComplaintTransitionAction.REOPEN, ComplaintStatus.REOPENED, MANAGER_ROLES),
-  transition(ComplaintStatus.REJECTED, ComplaintTransitionAction.REOPEN, ComplaintStatus.REOPENED, MANAGER_ROLES),
-  transition(ComplaintStatus.REOPENED, ComplaintTransitionAction.ROUTE_AGAIN, ComplaintStatus.MANAGER_REVIEW, MANAGER_ROLES),
+  transition(ComplaintStatus.DRAFT, ComplaintTransitionAction.SUBMIT, ComplaintStatus.SUBMITTED, [RoleCode.CUSTOMER_PORTAL], 'COMPLAINT_SUBMIT'),
+  transition(ComplaintStatus.SUBMITTED, ComplaintTransitionAction.ACCEPT_INTAKE, ComplaintStatus.MANAGER_REVIEW, [], 'COMPLAINT_APPROVE'),
+  transition(ComplaintStatus.SUBMITTED, ComplaintTransitionAction.REJECT_AS_INVALID, ComplaintStatus.REJECTED, [], 'COMPLAINT_REJECT'),
+  transition(ComplaintStatus.MANAGER_REVIEW, ComplaintTransitionAction.ACCEPT_INTAKE, ComplaintStatus.IN_PROGRESS, [], 'COMPLAINT_APPROVE'),
+  transition(ComplaintStatus.MANAGER_REVIEW, ComplaintTransitionAction.APPROVE_AND_ROUTE, ComplaintStatus.BRANCH_REVIEW, [], 'COMPLAINT_APPROVE'),
+  transition(ComplaintStatus.MANAGER_REVIEW, ComplaintTransitionAction.SEND_BACK, ComplaintStatus.DRAFT, [], 'COMPLAINT_APPROVE'),
+  transition(ComplaintStatus.MANAGER_REVIEW, ComplaintTransitionAction.REJECT_AS_INVALID, ComplaintStatus.REJECTED, [], 'COMPLAINT_REJECT'),
+  transition(ComplaintStatus.BRANCH_REVIEW, ComplaintTransitionAction.ASSIGN_INVESTIGATION, ComplaintStatus.IN_PROGRESS, [], 'COMPLAINT_ASSIGN'),
+  transition(ComplaintStatus.BRANCH_REVIEW, ComplaintTransitionAction.RESOLVE_DIRECTLY, ComplaintStatus.RESOLVED, [], 'COMPLAINT_RESOLVE'),
+  transition(ComplaintStatus.BRANCH_REVIEW, ComplaintTransitionAction.REJECT_AFTER_REVIEW, ComplaintStatus.REJECTED, [], 'COMPLAINT_REJECT'),
+  transition(ComplaintStatus.IN_PROGRESS, ComplaintTransitionAction.ADD_INVESTIGATION_UPDATE, ComplaintStatus.IN_PROGRESS, [], 'COMPLAINT_COMMENT_INTERNAL'),
+  transition(ComplaintStatus.IN_PROGRESS, ComplaintTransitionAction.RESOLVE, ComplaintStatus.RESOLVED, [], 'COMPLAINT_RESOLVE'),
+  transition(ComplaintStatus.IN_PROGRESS, ComplaintTransitionAction.REJECT_AFTER_INVESTIGATION, ComplaintStatus.REJECTED, [], 'COMPLAINT_REJECT'),
+  transition(ComplaintStatus.RESOLVED, ComplaintTransitionAction.COMPLETE, ComplaintStatus.COMPLETED, [], 'COMPLAINT_CLOSE'),
+  transition(ComplaintStatus.RESOLVED, ComplaintTransitionAction.CLOSE, ComplaintStatus.CLOSED, [], 'COMPLAINT_CLOSE'),
+  transition(ComplaintStatus.RESOLVED, ComplaintTransitionAction.REJECT_RESOLUTION, ComplaintStatus.IN_PROGRESS, [], 'COMPLAINT_REJECT'),
+
+  transition(ComplaintStatus.COMPLETED, ComplaintTransitionAction.REOPEN, ComplaintStatus.REOPENED, [], 'COMPLAINT_REOPEN'),
+  transition(ComplaintStatus.CLOSED, ComplaintTransitionAction.REOPEN, ComplaintStatus.REOPENED, [], 'COMPLAINT_REOPEN'),
+  transition(ComplaintStatus.REJECTED, ComplaintTransitionAction.REOPEN, ComplaintStatus.REOPENED, [], 'COMPLAINT_REOPEN'),
+  transition(ComplaintStatus.REOPENED, ComplaintTransitionAction.ROUTE_AGAIN, ComplaintStatus.MANAGER_REVIEW, [], 'COMPLAINT_REOPEN'),
+  transition(ComplaintStatus.REOPENED, ComplaintTransitionAction.ACCEPT_INTAKE, ComplaintStatus.IN_PROGRESS, [], 'COMPLAINT_APPROVE'),
+  transition(ComplaintStatus.REOPENED, ComplaintTransitionAction.APPROVE_AND_ROUTE, ComplaintStatus.IN_PROGRESS, [], 'COMPLAINT_APPROVE'),
+  transition(ComplaintStatus.RESOLVED, ComplaintTransitionAction.CUSTOMER_REJECT_RESOLUTION, ComplaintStatus.IN_PROGRESS, [RoleCode.CUSTOMER_PORTAL]),
+  transition(ComplaintStatus.REJECTED, ComplaintTransitionAction.CUSTOMER_RESUBMIT, ComplaintStatus.MANAGER_REVIEW, [RoleCode.CUSTOMER_PORTAL]),
+  transition(ComplaintStatus.CLOSED, ComplaintTransitionAction.CUSTOMER_RESUBMIT, ComplaintStatus.MANAGER_REVIEW, [RoleCode.CUSTOMER_PORTAL]),
 ];
 
-function transition(fromStatus: ComplaintStatus, action: ComplaintTransitionAction, toStatus: ComplaintStatus, allowedRoles: readonly RoleCode[]): WorkflowTransition { return { fromStatus, action, toStatus, allowedRoles }; }
+function transition(fromStatus: ComplaintStatus, action: ComplaintTransitionAction, toStatus: ComplaintStatus, allowedRoles: readonly string[], requiredPermission?: string): WorkflowTransition { return { fromStatus, action, toStatus, allowedRoles, ...(requiredPermission ? { requiredPermission } : {}) }; }
 
 @Injectable()
 export class ComplaintsService {
-  constructor(private readonly complaintsRepository: ComplaintsRepository, private readonly auditService: AuditService, private readonly notificationsService?: NotificationsService, private readonly casesService?: CasesService, private readonly slaService?: SlaService, private readonly surveysService?: SurveysService, private readonly tasksService?: TasksService, private readonly groupsService?: CommunicationGroupsService, private readonly assignmentsService?: AssignmentsService) {}
-
+  constructor(private readonly complaintsRepository: ComplaintsRepository, private readonly auditService: AuditService, private readonly notificationsService?: NotificationsService, private readonly casesService?: CasesService, private readonly slaService?: SlaService, private readonly surveysService?: SurveysService, private readonly tasksService?: TasksService, private readonly groupsService?: CommunicationGroupsService, private readonly assignmentsService?: AssignmentsService, private readonly configuration?: PortalIntakeService) {}
+  async exportPage(branchIds: string[] | null, limit: number, cursor?: string) {
+    return exportComplaintPage(this.complaintsRepository, branchIds, limit, cursor);
+  }
+  async exportPortalCustomerPage(branchIds: string[] | null, limit: number, cursor?: string) { return exportPortalComplaintCustomerPage(this.complaintsRepository, branchIds, limit, cursor); }
+  async exportEventsPage(id: string, branchIds: string[] | null, limit: number, cursor?: string) {
+    return exportComplaintEventsPage(this.complaintsRepository, id, branchIds, limit, cursor);
+  }
   async createInternal(input: CreateInternalComplaintInput): Promise<ComplaintCreationResult> {
+    if (input.requestSource !== ComplaintTransitionRequestSource.CUSTOMER_PORTAL && input.saveAsDraft !== true) await this.configuration?.assertVehicle(input.vehicleBrand, input.vehicleModel, input.vehicleRelated !== false);
     const data = createComplaintData(input);
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -94,7 +110,7 @@ export class ComplaintsService {
           const referenceNumber = data.status === ComplaintStatus.DRAFT
             ? `DRAFT-${randomUUID()}`
             : await this.complaintsRepository.nextReferenceNumber(data.branchId, new Date(), client);
-          const complaint = await this.complaintsRepository.create({ ...data, referenceNumber }, client);
+          const complaint = await this.complaintsRepository.create({ ...data, referenceNumber, ...(input.requestSource === ComplaintTransitionRequestSource.CUSTOMER_PORTAL ? { publicIntake: true } : {}) }, client);
           await this.complaintsRepository.createStatusHistory({
             complaintId: complaint.id,
             fromStatus: null,
@@ -136,6 +152,12 @@ export class ComplaintsService {
 
   async getDetail(id: string, filter: ComplaintQueueFilter = {}): Promise<ComplaintDetailDto> { const complaint = await this.complaintsRepository.findDetail(id, filter); if (!complaint) throw new AppException('COMPLAINT_NOT_FOUND', 'Complaint not found', HttpStatus.NOT_FOUND); return { ...detailItem(complaint, shouldMask(filter), this.slaService), caseSummary: await this.complaintCaseSummary(complaint.id) }; }
 
+  async deleteDetail(id: string, filter: ComplaintQueueFilter = {}): Promise<void> {
+    const complaint = await this.complaintsRepository.findDetail(id, filter);
+    if (!complaint) throw new AppException('COMPLAINT_NOT_FOUND', 'Complaint not found', HttpStatus.NOT_FOUND);
+    await this.complaintsRepository.delete(id);
+  }
+
   async timeline(id: string, filter: ComplaintQueueFilter = {}): Promise<ComplaintTimelineItemDto[]> {
     const complaint = await this.getDetail(id, filter);
     const [facts, tasks] = await Promise.all([
@@ -145,7 +167,23 @@ export class ComplaintsService {
     return timelineItems(complaint, facts, tasks);
   }
 
-  allowedActionsFor(complaint: Pick<ComplaintDetailDto, 'ownerId' | 'status'>, actor: { roleCode: RoleCode; userId: string | null }): ComplaintTransitionAction[] { return WORKFLOW_TRANSITIONS.filter((item) => item.fromStatus === complaint.status && item.allowedRoles.includes(actor.roleCode) && actorCanSeeAction(item.action, actor, complaint)).map((item) => item.action); }
+  allowedActionsFor(
+    complaint: Pick<ComplaintDetailDto, 'ownerId' | 'status'> & { backupOfficerId?: string | null; createdById?: string | null; departmentId?: string | null },
+    actor: { roleCode: RoleCode; userId: string | null; permissions?: string[]; departmentId?: string | null },
+  ): ComplaintTransitionAction[] { 
+    const actions = WORKFLOW_TRANSITIONS.filter((item) => {
+      const roleMatch = !item.requiredPermission && actor.roleCode === RoleCode.CUSTOMER_PORTAL && item.allowedRoles.includes(actor.roleCode);
+      const permMatch = Boolean(item.requiredPermission && actor.permissions?.includes(item.requiredPermission));
+      const canSee = actorCanSeeAction(item.action, actor, complaint);
+      return item.fromStatus === complaint.status && (roleMatch || permMatch) && canSee;
+    }).map((item) => item.action);
+    const hasAssignee = Boolean(complaint.ownerId || complaint.backupOfficerId);
+    if (hasAssignee) return actions.filter((action) => action !== ComplaintTransitionAction.APPROVE_AND_ROUTE);
+    if (!hasAssignee && (complaint.status === ComplaintStatus.MANAGER_REVIEW || complaint.status === ComplaintStatus.REOPENED)) {
+      return actions.filter((action) => action !== ComplaintTransitionAction.ACCEPT_INTAKE);
+    }
+    return actions;
+  }
 
   async correctProvenance(input: ApplyComplaintCorrectionInput): Promise<ApplyComplaintCorrectionResult> { const data = complaintCorrectionData(input); return this.complaintsRepository.transaction(async (client) => { const complaint = await this.complaintsRepository.updateCorrection(data, client); if (!complaint) throw correctionConflictError(); await this.auditService.record(complaintCorrectionAudit(input, complaint.branchId, data.changedFields), client); return { complaintId: complaint.id, changedFields: data.changedFields }; }); }
 
@@ -175,7 +213,9 @@ export class ComplaintsService {
     );
 
     if (!transition) throw invalidTransitionError();
-    if (!transition.allowedRoles.includes(input.actorRole)) throw roleForbiddenError();
+    
+    const portalAction = !transition.requiredPermission && input.actorRole === RoleCode.CUSTOMER_PORTAL && transition.allowedRoles.includes(input.actorRole);
+    if (!portalAction && (!transition.requiredPermission || !input.actorPermissions?.includes(transition.requiredPermission))) throw roleForbiddenError();
 
     return { fromStatus: input.fromStatus, action: input.action, actorRole: input.actorRole, toStatus: transition.toStatus };
   }
@@ -184,6 +224,8 @@ export class ComplaintsService {
     let decision: ComplaintTransitionDecision;
     try {
       decision = this.validateTransition(input);
+      if (input.action === ComplaintTransitionAction.APPROVE_AND_ROUTE && input.ownerId) decision.toStatus = ComplaintStatus.IN_PROGRESS;
+      if (input.action === ComplaintTransitionAction.ACCEPT_INTAKE && (input.fromStatus === ComplaintStatus.MANAGER_REVIEW || input.fromStatus === ComplaintStatus.REOPENED)) decision.toStatus = ComplaintStatus.IN_PROGRESS;
     } catch (error) {
       if (error instanceof AppException && error.code === 'RBAC_FORBIDDEN') {
         await recordWorkflowRoleForbidden(this.auditService, input);
@@ -192,17 +234,13 @@ export class ComplaintsService {
     }
 
     validateRequiredTransitionData(input);
-
     let committed: { result: ApplyComplaintTransitionResult; complaint: ComplaintStatusRecord };
     try {
       committed = await this.complaintsRepository.transaction(async (client) => {
-        if (input.action === ComplaintTransitionAction.CLOSE) {
-          assertVehicleClosureAllowed(input, await this.complaintsRepository.findTransitionSubject(input.complaintId, client));
-        }
-        const complaint = await this.complaintsRepository.updateStatus(
-          statusUpdateData(input, decision.toStatus),
-          client,
-        );
+        const subject = ((input.action === ComplaintTransitionAction.CLOSE || input.action === ComplaintTransitionAction.SUBMIT) && this.complaintsRepository.findTransitionSubject) ? await this.complaintsRepository.findTransitionSubject(input.complaintId, client) : null;
+        if (input.action === ComplaintTransitionAction.SUBMIT && input.fromStatus === ComplaintStatus.DRAFT && subject) await this.configuration?.assertVehicle(subject.vehicleMakeSnapshot ?? subject.vehicle?.makeEn, subject.vehicleModelSnapshot ?? subject.vehicle?.modelEn, subject.vehicleRelated);
+        if (input.action === ComplaintTransitionAction.CLOSE) assertVehicleClosureAllowed(input, subject);
+        const complaint = await this.complaintsRepository.updateStatus(statusUpdateData(input, decision.toStatus), client);
 
         if (!complaint) throw invalidTransitionError();
         assertActorCanApplyTransition(input, complaint);
@@ -219,19 +257,10 @@ export class ComplaintsService {
           correlationId: input.correlationId ?? null,
         }, client);
         await this.auditService.record(workflowAuditInput(input, decision.toStatus, complaint.branchId), client);
-        if (this.assignmentsService && ASSIGNMENT_ACTIONS.has(input.action)) {
+        if (this.assignmentsService && ASSIGNMENT_ACTIONS.has(input.action) && (complaint.ownerId || complaint.departmentId)) {
           await this.assignmentsService.setInTransaction({
-            entityType: 'COMPLAINT',
-            entityId: complaint.id,
-            assignedUserId: complaint.ownerId,
-            assignedDepartmentId: complaint.departmentId,
-            scopeBranchId: complaint.branchId,
-            reason: input.reason ?? null,
-          }, {
-            userId: input.actorId ?? '',
-            roleCode: input.actorRole,
-            branchId: complaint.branchId,
-          }, input, client);
+            entityType: 'COMPLAINT', entityId: complaint.id, assignedUserId: complaint.ownerId, assignedDepartmentId: complaint.departmentId, scopeBranchId: complaint.branchId, reason: input.reason ?? null,
+          }, { userId: input.actorId ?? '', roleCode: input.actorRole, branchId: complaint.branchId, permissions: input.actorPermissions ?? [] }, input, client);
         }
 
         return { result: { complaintId: complaint.id, ...decision }, complaint };
@@ -244,7 +273,7 @@ export class ComplaintsService {
       throw error;
     }
     await queueWorkflowSideEffects({ notificationsService: this.notificationsService, slaService: this.slaService, surveysService: this.surveysService, input, toStatus: committed.result.toStatus, complaint: committed.complaint, enteredAt: new Date() });
-    if (ASSIGNMENT_ACTIONS.has(input.action)) {
+    if (ASSIGNMENT_ACTIONS.has(input.action) && (committed.complaint.ownerId || committed.complaint.departmentId)) {
       await this.assignmentsService?.notifyAfterCommit?.('COMPLAINT', committed.complaint.id, {
         href: `/complaints/${committed.complaint.id}`,
         title: committed.complaint.id,

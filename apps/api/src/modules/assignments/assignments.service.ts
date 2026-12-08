@@ -28,9 +28,18 @@ export class AssignmentsService {
     audit: AssignmentAuditContext,
     client: Prisma.TransactionClient,
   ): Promise<AssignmentResponseDto> {
+    return this.writeInTransaction(input, actor, audit, client, false);
+  }
+
+  setIntakeRedirectInTransaction(input: SetAssignmentInput, actor: AssignmentActor, client: Prisma.TransactionClient): Promise<AssignmentResponseDto> {
+    if (input.entityType !== 'COMPLAINT') throw invalidTarget('entityType');
+    return this.writeInTransaction(input, actor, {}, client, true);
+  }
+
+  private async writeInTransaction(input: SetAssignmentInput, actor: AssignmentActor, audit: AssignmentAuditContext, client: Prisma.TransactionClient, intakeRedirect: boolean): Promise<AssignmentResponseDto> {
     const data = normalize(input);
-    assertActorScope(actor, data.scopeBranchId);
-    await this.assertTargets(data, actor, client);
+    if (!intakeRedirect) assertActorScope(actor, data.scopeBranchId);
+    await this.assertTargets(data, actor, client, intakeRedirect);
     const current = await this.assignmentsRepository.findCurrent(data.entityType, data.entityId, client);
     if (sameTargets(current, data)) return response(current!);
     const action = current ? 'FORWARDED' : 'ASSIGNED';
@@ -49,15 +58,36 @@ export class AssignmentsService {
     return assignment ? response(assignment) : null;
   }
 
+  async releaseInTransaction(entityType: string, entityId: string, actor: AssignmentActor, client: Prisma.TransactionClient) {
+    const current = await this.assignmentsRepository.findCurrent(entityType, entityId, client);
+    if (!current?.assignedUserId) return;
+    if (current.assignedUserId !== actor.userId && actor.roleCode !== 'ADMIN') throw new AppException('RBAC_FORBIDDEN', 'Forbidden', HttpStatus.FORBIDDEN);
+    const assignment = await this.assignmentsRepository.release(current, actor.userId, client);
+    await this.auditService.record({ eventType: 'COMPLAINT', action: 'intake_claim_released', actorId: actor.userId, branchId: current.scopeBranchId, targetType: 'assignment', targetId: assignment.id, metadata: { entityType, entityId } }, client);
+  }
+
+  getInTransaction(entityType: string, entityId: string, client: Prisma.TransactionClient) { return this.assignmentsRepository.findCurrent(entityType, entityId, client); }
+  async claimedIds(entityType: string, userId?: string) { return (await this.assignmentsRepository.claimedIds(entityType, userId)).map((row) => row.entityId); }
+
   async options(actor: AssignmentActor): Promise<AssignmentOptionsResponseDto> {
-    const branchId = actor.roleCode === RoleCode.ADMIN ? null : requiredBranch(actor);
+    const branchId = actor.roleCode === 'ADMIN' ? null : requiredBranch(actor);
     const result = await this.assignmentsRepository.options(branchId);
+    
+    let filteredDepartments = result.departments;
+    let filteredUsers = result.users;
+
+    if ((actor.roleCode === 'DEPARTMENT_MANAGER' || actor.roleCode === 'DEPARTMENT_MANGER') && actor.departmentId) {
+      filteredDepartments = filteredDepartments.filter(d => d.id === actor.departmentId);
+      filteredUsers = filteredUsers.filter(u => u.departmentId === actor.departmentId);
+    }
+
     return {
-      users: result.users.map((user) => ({
+      users: filteredUsers.map((user: any) => ({
         id: user.id, nameEn: user.nameEn, nameAr: user.nameAr, branchId: user.branchId,
         departmentId: user.departmentId, roleCode: user.role.code,
+        activeTasksCount: (user.ownedComplaints?.length || 0) + (user.assignedInternalTickets?.length || 0),
       })),
-      departments: result.departments.map((department) => ({
+      departments: filteredDepartments.map((department) => ({
         id: department.id, nameEn: department.nameEn, nameAr: department.nameAr, branchId: department.branchId,
       })),
     };
@@ -107,6 +137,7 @@ export class AssignmentsService {
     input: ReturnType<typeof normalize>,
     actor: AssignmentActor,
     client: AssignmentClient,
+    intakeRedirect = false,
   ): Promise<void> {
     const user = input.assignedUserId
       ? await this.assignmentsRepository.findActiveUser(input.assignedUserId, client)
@@ -116,7 +147,7 @@ export class AssignmentsService {
       : null;
     if (input.assignedUserId && !user) throw invalidTarget('assignedUserId');
     if (input.assignedDepartmentId && !department) throw invalidTarget('assignedDepartmentId');
-    if (actor.roleCode === RoleCode.ADMIN) return;
+    if (actor.roleCode === RoleCode.ADMIN || intakeRedirect) return;
     const branchId = requiredBranch(actor);
     if ((user && user.branchId !== branchId) || (department?.branchId && department.branchId !== branchId)) {
       throw new AppException('BRANCH_SCOPE_FORBIDDEN', 'Forbidden', HttpStatus.FORBIDDEN);
@@ -185,7 +216,7 @@ function requiredBranch(actor: AssignmentActor): string {
 }
 
 function assertActorScope(actor: AssignmentActor, scopeBranchId: string | null): void {
-  if (actor.roleCode === RoleCode.ADMIN) return;
+  if (actor.permissions?.includes('ASSIGNMENT_CROSS_BRANCH')) return;
   if (!scopeBranchId || scopeBranchId !== requiredBranch(actor)) {
     throw new AppException('BRANCH_SCOPE_FORBIDDEN', 'Forbidden', HttpStatus.FORBIDDEN);
   }

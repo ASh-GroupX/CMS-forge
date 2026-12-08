@@ -12,7 +12,7 @@ const en = {
 export const complaintTabsText: Record<Locale, typeof en> = {
   en,
   ar: {
-    work: 'العمل الآن',
+    work: 'مساحة العمل',
     communication: 'التواصل',
     details: 'التفاصيل',
     deadlineState: 'حالة الموعد (SLA)',

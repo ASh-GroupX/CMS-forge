@@ -42,6 +42,9 @@ in the `board-stages` module).
 
 ## May depend on
 
+- modules/customers public CustomersService for safe intake customer resolution.
+- modules/portal-intake public PortalIntakeService for configured membership.
+
 - `core/http-kernel` for Prisma and stable errors.
 - `core/audit.service` for complaint creation and workflow audit entries.
 - `core/auth.guard` for server-session-derived roles and branch scope.
@@ -69,6 +72,8 @@ in the `board-stages` module).
 - WORKFLOW-MATRIX-001
 - METHOD-AUDIT-001
 - REQ-COMPLAINT-003
+- REQ-CUSTOMER-001
+- DATA-AUTO-001
 - METHOD-MODULAR-001
 - METHOD-TEST-001
 - NFR-MAINT-001

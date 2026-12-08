@@ -1,21 +1,18 @@
 import React from 'react';
-import {
-  ComplaintDetailWorkspace,
-} from '../../../../components/complaint-detail-workspace';
+import { ComplaintWorkspace } from '../../../../components/complaint-workspace';
 import { resolveLocale } from '../../../../i18n/staff-shell';
 import { getAssignableStaff } from '../../../../lib/staff-assignable-staff-api';
 import { getStaffAssignmentOptions } from '../../../../lib/staff-assignment-options-api';
 import { getComplaintFormOptions } from '../../../../lib/staff-complaint-form-options-api';
-import { getStaffComplaintComments } from '../../../../lib/staff-complaint-comments-api';
 import { getStaffComplaintRelationsView } from '../../../../lib/staff-complaint-relations-api';
 import { getStaffComplaintSurveys } from '../../../../lib/staff-complaint-surveys-api';
+import { getStaffComplaintComments } from '../../../../lib/staff-complaint-comments-api';
 import { getStaffComplaintDetailLoadResult } from '../../../../lib/staff-detail-api';
+import { getStaffAuditLogs } from '../../../../lib/staff-audit-api';
+import { staffDetailBackHref } from '../../../../lib/staff-report-navigation';
 
 type RouteParams = { id?: string | string[] };
-type SearchParams = {
-  locale?: string | string[];
-  tab?: string | string[];
-};
+type SearchParams = { locale?: string | string[]; returnTo?: string | string[] };
 
 export default async function ComplaintDetailPage({
   cookieHeader,
@@ -30,45 +27,55 @@ export default async function ComplaintDetailPage({
 }) {
   const [routeParams, query] = await Promise.all([params, searchParams]);
   const id = readParam(routeParams?.id);
+  
+  let resolvedCookieHeader = cookieHeader;
+  if (resolvedCookieHeader === undefined) {
+    try {
+      const { headers } = await import('next/headers');
+      resolvedCookieHeader = (await headers()).get('cookie') ?? '';
+    } catch {
+      resolvedCookieHeader = '';
+    }
+  }
+
   const apiInput = {
-    ...(cookieHeader !== undefined ? { cookieHeader } : {}),
+    ...(resolvedCookieHeader !== '' ? { cookieHeader: resolvedCookieHeader } : {}),
     ...(fetchImpl !== undefined ? { fetchImpl } : {}),
+    apiUrl: process.env.API_URL ?? 'http://localhost:3000',
     ...(id !== undefined ? { complaintId: id } : {}),
   };
   const detailResult = await getStaffComplaintDetailLoadResult(apiInput);
   const detail = detailResult.status === 'ready' ? detailResult.data : null;
-  const [comments, relations, surveys, staff, options, assignmentOptions] = detail ? await Promise.all([
+  const [staff, options, assignmentOptions, audit, comments, relations, surveys] = detail ? await Promise.all([
+    getAssignableStaff({ ...(resolvedCookieHeader !== '' ? { cookieHeader: resolvedCookieHeader } : {}), ...(fetchImpl !== undefined ? { fetchImpl } : {}) }),
+    getComplaintFormOptions({ ...(resolvedCookieHeader !== '' ? { cookieHeader: resolvedCookieHeader } : {}), ...(fetchImpl !== undefined ? { fetchImpl } : {}) }),
+    getStaffAssignmentOptions({ ...(resolvedCookieHeader !== '' ? { cookieHeader: resolvedCookieHeader } : {}), ...(fetchImpl !== undefined ? { fetchImpl } : {}) }),
+    getStaffAuditLogs({ ...(resolvedCookieHeader !== '' ? { cookieHeader: resolvedCookieHeader } : {}), ...(fetchImpl !== undefined ? { fetchImpl } : {}), filters: { targetType: 'complaint', targetId: detail.id, page: '1', pageSize: '25' } }),
     getStaffComplaintComments(apiInput),
     getStaffComplaintRelationsView(apiInput),
     getStaffComplaintSurveys(apiInput),
-    getAssignableStaff({ ...(cookieHeader !== undefined ? { cookieHeader } : {}), ...(fetchImpl !== undefined ? { fetchImpl } : {}) }),
-    getComplaintFormOptions({ ...(cookieHeader !== undefined ? { cookieHeader } : {}), ...(fetchImpl !== undefined ? { fetchImpl } : {}) }),
-    getStaffAssignmentOptions({ ...(cookieHeader !== undefined ? { cookieHeader } : {}), ...(fetchImpl !== undefined ? { fetchImpl } : {}) }),
-  ]) : [null, null, null, null, null, null] as const;
-  const detailState = detailResult.status === 'ready' ? undefined : detailResult.status;
-  const commentsState = detail && comments === null ? 'error' : undefined;
+  ]) : [null, null, null, undefined, null, undefined, null] as const;
+  const detailState = detailResult.status === 'ready' ? 'ready' : detailResult.status;
+  const backHref = staffDetailBackHref(readParam(query?.returnTo), resolveLocale(readParam(query?.locale)), 'complaints');
 
   return (
-    <ComplaintDetailWorkspace
+    <ComplaintWorkspace
       assignmentOptions={assignmentOptions}
+      audit={audit}
       comments={comments}
-      commentsState={commentsState}
-      detail={detail ?? undefined}
-      initialTab={tabParam(readParam(query?.tab))}
-      locale={resolveLocale(readParam(query?.locale))}
-      options={options}
       relations={relations ?? undefined}
+      surveys={surveys}
+      detail={detail ?? undefined}
+      locale={resolveLocale(readParam(query?.locale))}
+      backHref={backHref}
+      options={options}
       staff={staff}
       state={detailState}
-      surveys={surveys}
+      timeline={detail?.communicationTimeline}
     />
   );
 }
 
 function readParam(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
-}
-
-function tabParam(value: string | undefined): 'work' | 'communication' | 'details' {
-  return value === 'communication' || value === 'details' ? value : 'work';
 }

@@ -4,6 +4,7 @@ import { canonicalOpenApiText, checkOpenApiText } from './openapi-check.mjs';
 
 test('openapi check accepts the canonical scaffold', () => {
   assert.deepEqual(checkOpenApiText(canonicalOpenApiText()), []);
+  assert.deepEqual(checkOpenApiText(canonicalOpenApiText().replace(/\n/g, '\r\n')), []);
 });
 
 test('openapi check rejects missing baseline error schemas', () => {
@@ -41,4 +42,21 @@ test('openapi check rejects non-canonical drift', () => {
   const text = canonicalOpenApiText().replace('"summary": "Log in a staff user"', '"summary": "Drift"');
 
   assert.ok(checkOpenApiText(text).includes('OpenAPI document is not canonical; run corepack pnpm openapi:generate'));
+});
+
+test('report record API documents pagination and creator/acceptor fields', () => {
+  const document = JSON.parse(canonicalOpenApiText());
+  assert.equal(document.paths['/reports/complaints-records'].get.operationId, 'reportsComplaintRecords');
+  assert.equal(document.paths['/reports/tickets-records'].get.operationId, 'reportsTicketRecords');
+  assert.equal(document.components.schemas.ReportComplaintRecord.properties.createdByName.type[1], 'null');
+  assert.equal(document.components.schemas.ReportComplaintRecord.properties.acceptedByName.type[1], 'null');
+  assert.equal(document.components.schemas.ReportTicketRecord.properties.acceptedByName.type[1], 'null');
+  for (const path of ['/reports/complaints-records', '/reports/tickets-records']) {
+    const parameters = document.paths[path].get.parameters;
+    const limit = parameters.find((parameter) => parameter.name === 'limit');
+    assert.equal(limit.schema.maximum, 100);
+    assert.ok(parameters.some((parameter) => parameter.name === 'view'));
+    assert.ok(parameters.some((parameter) => parameter.name === 'dateDimension'));
+  }
+  assert.ok(document.paths['/reports/complaints-records'].get.parameters.some((parameter) => parameter.name === 'type'));
 });

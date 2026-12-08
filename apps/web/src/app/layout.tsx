@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
-import Script from 'next/script';
 import React from 'react';
 import type { ReactNode } from 'react';
 import '@fontsource-variable/ibm-plex-sans/wght.css';
@@ -10,6 +9,7 @@ import '@fontsource/ibm-plex-sans-arabic/600.css';
 import '@fontsource/ibm-plex-sans-arabic/700.css';
 import { resolveLocale, staffShellText, type Locale } from '../i18n/staff-shell';
 import '../globals.css';
+import { STAFF_HISTORY_BRIDGE } from '../lib/staff-history-bridge';
 
 export const metadata: Metadata = {
   title: { default: 'CMS-Auto', template: '%s · CMS-Auto' },
@@ -27,19 +27,13 @@ export function rootDirection(locale: Locale) {
   return staffShellText[locale].dir;
 }
 
-const themeScript = `
-try {
-  document.documentElement.classList.toggle('dark', localStorage.getItem('cms-theme') === 'dark');
-} catch {}
-`;
-
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const locale = resolveRootLocale((await headers()).get(rootLocaleHeader));
 
   return (
     <html lang={locale} dir={rootDirection(locale)} suppressHydrationWarning>
+      <head><script id="staff-history-bridge" dangerouslySetInnerHTML={{ __html: STAFF_HISTORY_BRIDGE }} /></head>
       <body>
-        <Script id="cms-theme-init" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: themeScript }} />
         {children}
       </body>
     </html>

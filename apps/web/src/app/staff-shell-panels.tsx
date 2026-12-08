@@ -7,9 +7,9 @@ import { PasswordInput } from '../components/password-input';
 export type RolePreview = 'staff' | 'admin' | 'management';
 
 export const roleNav = {
-  staff: ['today', 'sent', 'promises', 'handoff', 'queue', 'reports', 'dashboard', 'create', 'notifications'],
-  admin: ['today', 'sent', 'promises', 'handoff', 'queue', 'reports', 'manager', 'dashboard', 'create', 'admin', 'audit', 'notifications'],
-  management: ['today', 'sent', 'promises', 'handoff', 'queue', 'reports', 'manager', 'dashboard', 'audit', 'notifications'],
+  staff: ['dashboard', 'internalTickets', 'serviceBooking', 'complaints', 'customers', 'tasks', 'communication'],
+  admin: ['dashboard', 'internalTickets', 'serviceBooking', 'complaints', 'customers', 'tasks', 'communication', 'reports', 'admin', 'audit'],
+  management: ['dashboard', 'internalTickets', 'serviceBooking', 'complaints', 'customers', 'tasks', 'communication', 'reports', 'audit'],
 } as const;
 
 export function RolePanel({ locale, role }: { locale: Locale; role: RolePreview }) {
@@ -52,7 +52,7 @@ export function AuthPanel({
     return (
       <section className="mb-3 rounded-sm border border-brand-foreground/15 bg-brand-foreground/5 p-2" aria-label={t.auth.signedIn}>
         <p className="text-sm font-semibold">{t.auth.signedIn}</p>
-        <form action={logoutStaffAction}>
+        <form action={logoutStaffAction} data-staff-logout>
           <input name="locale" type="hidden" value={locale} />
           <button className="mt-2 inline-flex rounded-sm border border-brand-foreground/15 px-3 py-2 text-sm font-semibold hover:bg-brand/15 focus:outline-none focus:ring-2 focus:ring-brand" type="submit">
             {t.auth.logout}
@@ -70,7 +70,7 @@ export function AuthPanel({
         <input name="locale" type="hidden" value={locale} />
         <label className="grid gap-1 text-sm font-medium text-content-strong">
           {t.auth.identifier}
-          <input className="h-10 rounded-md border border-line-subtle bg-surface px-3 py-2 text-content-strong shadow-sm hover:border-line-strong focus:outline-none focus:ring-2 focus:ring-brand" name="identifier" autoComplete="username" />
+          <input className="h-10 rounded-md border border-line-subtle bg-surface px-3 py-2 text-content-strong shadow-sm hover:border-line-strong focus:outline-none focus:ring-2 focus:ring-brand" name="identifier" placeholder={locale === 'ar' ? 'اسم المستخدم أو البريد' : 'Username or email'} autoComplete="username" />
         </label>
         <label className="grid gap-1 text-sm font-medium text-content-strong">
           {t.auth.password}

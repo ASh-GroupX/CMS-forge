@@ -1468,3 +1468,137 @@ were deleted, artifact secret scan passed, and required reports API, web shell,
 root coverage, seed, and diff checks passed. P10-10B local proof work is
 complete. Stop AUTO PHASE before P10-OPS because it is explicitly deferred,
 human-owned production/channel work.
+
+## CRM complaint and internal ticket reliability trust note
+
+Date: 2026-11-01
+Risk: High
+Recommendation: Hold production merge until the required web shell suite is green.
+
+- Attachment API authorization and branch scope remain server-derived; staff
+  upload changes add accepted image formats but do not move storage or authority
+  into the frontend. The shared customer-portal validator remains unchanged.
+- Complaint audit rows are fetched through the audit service, filtered to the
+  current complaint, and hidden when `AUDIT_VIEW` is denied.
+- Completion display labels do not grant or change a backend transition.
+- Focused checks and production build pass. The full web shell suite has 41
+  failures across multiple screens; no production merge has been made.
+- Reproduced the same full shell failure list at clean production commit
+  `093033f`. The deploy workflow now seeds the requested Completed label so it
+  cannot be reset during deployment. This correction remains unpushed; no
+  production merge or deployment has been made.
+
+## Independent release repair review — 2026-11-01
+
+Code review passed after fixes for duplicate workflow forms, supplemental
+landmarks/tabpanel labels and restored route navigation scope. Required final
+checks must finish before merge/deploy. Explicit correction: the previously
+claimed completed production-baseline reproduction was unsupported; that run
+was interrupted. Current green counts are feature-branch checks.
+
+Release 1988dc8 deployed: GitHub validation/deployment succeeded, independent
+public health and revision checks passed, staff routes require sign-in.
+No remaining release repair items; authenticated production write UAT Not Run.
+
+## Reports status board repair review — 2026-11-03
+
+The independent re-review confirmed the bounded status reads, endpoint contract,
+date filter parity and EN/AR copy repairs. It returned Repair because no
+hydrated populated-board proof exists for filters, pagination, retry, or stale
+responses; the static route preview does not execute effects. Reviewer model was
+GPT-6 Astra Ultra, below the named High-risk reviewer tier. Keep this phase at
+Needs Repair and do not push/merge until the interactive proof and required
+independent review are complete. Production push triggers VPS deployment.
+
+## External system data API key foundation — 2026-11-09
+
+Builder proof initially overstated role and lifecycle coverage. Fresh review found
+that key routes did not enforce ADMIN, OpenAPI did not fully match runtime, and
+denied branch audits could fail on an untrusted branch foreign key. Repair added
+role enforcement, contract updates, safer audit attribution, and focused route and
+lifecycle tests. The phase repair suite now reports integrations 42/42,
+notifications 48/48, typecheck, lint, OpenAPI, Prisma validation, and migration SQL
+sanity passing. Audit failure tests verify the service callback does not resolve
+before audit success with mock transaction wrappers; they do not prove real
+database rollback. Successful data-page audit is deferred to the resource feeds
+and must include resource, branch scope, and row count. The independent reviewer used GPT-6 Astra Ultra because
+the named Opus 4.8 Max and GPT-5.5 Extra High models were not available in the
+session; this review must not be represented as using either required named model.
+Do not start data-feed phases until a qualifying PHASE-REVIEWER accepts the repair.
+Real database migration application remains unverified because Docker is not
+running. No API key was issued and no external data was transmitted.
+
+## External system data API repair re-review — 2026-11-09
+
+Fresh source re-review recommendation: Accept With Conditions; no blocking source
+defect remains in the bounded key-management foundation. Reviewer reran
+integrations 42/42 and OpenAPI. Not Run: live HTTP request/response, PostgreSQL
+migration application, and real rollback proof. Tests cover direct guard calls and
+mock transaction callback ordering. Successful page-read audit remains a required
+phase 2/3 implementation. Formal phase acceptance is still pending because this
+session exposes GPT-6 Astra Ultra only; it cannot claim the mandated Opus 4.8 Max or
+GPT-5.5 Extra High tier. Keep data-feed work gated and do not merge or deploy.
+
+## External system data API phase 1 judge — 2026-11-09
+
+The user explicitly selected GPT-5.6 Sol as the independent judge, overriding
+the repository's preferred reviewer-model list for this gate. Decision: Accept.
+Builder honesty is Honest after evidence corrections; code quality is Good.
+Independent checks passed: integrations 42/42, notifications 48/48, RBAC 2/2,
+admin 43/43, full security check, typecheck, lint, OpenAPI, Prisma validation,
+migration SQL sanity, and diff check. Structural OpenAPI comparison found no
+semantic changes to existing paths or schemas. Phase 2 may proceed. Live HTTP,
+PostgreSQL migration application, and real transaction rollback proof remain
+required before production release; acceptance does not claim those ran.
+
+## External system data API phases 2/3 source review — 2026-11-09
+
+The independent GPT-6 Sol reviewer recommended Needs Repair before production because OpenAPI lacked explicit resource scope descriptions and live PostgreSQL HTTP proof had not run. Scope descriptions were added and regenerated; a concurrent revoke lookup/use race was also hardened. The reviewer is below the repository's preferred named model tier. Build and focused checks pass, but local PostgreSQL refuses TCP and Docker is unavailable. Keep release blocked until migration, live scoped pagination, audit, lifecycle, and rollback proof pass.
+
+## External system data API runtime repair and re-review — 2026-11-10
+
+An isolated PostgreSQL 18 UTF8 instance applied all 56 migrations and served the compiled API over HTTP. The proof found missing Nest guard repository DI export and repaired it. Final live local proof passed HTTP admin key create/list/revoke, scoped one-row pagination across all four nonempty resources, branch and resource 403, revoked-key 401, matching page-read audits, and actual audit-failure transaction rollback. Independent GPT-6 Sol re-review said Accept With Conditions and reran integrations 48/48, OpenAPI, and diff checks. This reviewer is not the repository's preferred named tier. Production deployment and production-database read remain unverified until release.
+
+## External system data API production release — 2026-11-10
+
+The user authorized push to waleed and merge into production after testing. Commit cb120af reached both branches. GitHub validation and VPS deployment workflow 42771205143 completed successfully, including migration, container health, public revision, and health gates. Public feed and management routes returned 401 without credentials. No production key or production record export was created during the smoke test. A keyed data pull from the production database is operator UAT. This release used the available GPT-6 Sol independent reviewer; it does not claim the repository's preferred named reviewer tier.
+
+## External data API admin workspace phase review — 2026-11-10
+
+The independent GPT-6 Sol reviewer first returned Needs Repair: the connection test covered only one selected resource, the route lacked an initial loading state, and feature/client files were outside the canonical UI locations. All three were repaired. Re-review returned Accept With Conditions, independently passing focused tests, lint, OpenAPI, and diff checks, and finding no credential leak or authorization bypass. Browser proof passed signed-in hub navigation, key create/test/revoke, EN/AR screenshots, and focused axe scans. The reviewer is not the preferred named tier. Production key creation still requires an authenticated admin session; do not bypass it or claim a key exists before one is issued.
+
+## External data API admin workspace release — 2026-11-10
+
+Commit c962856 reached waleed and production. GitHub validation and VPS deployment workflow 42778141279 completed success. Public revision and health checks passed; the unsigned admin route redirected to sign-in, and a feed without a key returned 401. No production key was created because no authorized website session was available. The admin workspace provides one-time key display and revocation once an administrator signs in.
+
+## Rich complaint and internal-ticket export review — 2026-11-10
+
+The independent GPT-6.1 Sol reviewer found that global target departments made department-based ticket branch filtering empty, that unbounded nested histories could grow pages indefinitely, and that acceptance could lie beyond a capped preview. The implementation now scopes tickets by requester branch, caps event previews at 100 with complete cursor event routes, and queries earliest acceptance separately. Live local HTTP proof verified both existing out-of-branch record event routes return 404, plus pagination and acceptance beyond preview. EN/AR screenshots were rendered and inspected. Verdict: Accept With Conditions; preferred named GPT-5.6 Sol reviewer unavailable. Production keyed reads require operator UAT with an issued key.
+
+## Rich external feeds release — 2026-11-10
+
+Commit 2aedef2 reached waleed and production. Workflow 42819848903 passed validation and VPS deployment. The public revision matched, health returned 200 with database configured, and the new protected routes returned 401 without a key. No production key was created in this task. Existing administrators can create a tickets:read key in the hub and run a keyed production pull.
+
+## Booking enhancements review — 2026-11-11
+
+An independent GPT-6.1 Sol reviewer found hardcoded modal times, mismatched periodic variant durations, stale suggestions, Arabic label gaps, and missing mileage in the external appointment projection. The builder repaired these and added browser/API proof. The reviewer then hit a usage limit before a fresh final verdict. The repository's named preferred reviewer tier was unavailable; no acceptance verdict is claimed for the repaired phases yet. A fresh phase review remains required before release. The existing appointment update/status audit transaction gap is recorded in evidence.
+
+Fresh independent GPT-6.1 Sol re-review accepted the repaired booking code on 2026-11-11 after an initial conditional verdict. The reviewer independently passed booking API 34/34, EN/AR browser proof with axe, and diff check. The builder passed the full local release gates recorded in evidence. The preferred named tier remains unavailable; production migration and public smoke are release operations still to verify.
+
+Production workflow 42971822189 completed success for d0e7e89. Live health and revision matched, and a production capacity query exercised the migrated appointment projection without exposing customer records. The unauthenticated suggestion route returned 401. A signed-in booking creation was not performed in production; that is operator UAT.
+
+## Booking timeline polish review — 2026-11-11
+
+Independent GPT-6.1 Sol review initially found Arabic mobile week/month columns compressed and a stale current-time marker after 18:00. The builder added a single horizontal scroll area, centered the selected date, and cleared the stale marker. Fresh EN/AR browser screenshots and geometry assertions passed; cancelled status remains legible. Final verdict: Accept With Conditions. The named preferred reviewer tiers were unavailable, and a signed-in production status change remains operator UAT.
+
+Production workflow 42976174211 passed for 2ec14c9. Public health returned 200 with the matching revision after deployment. No live appointment was mutated in verification.
+
+## Booking lookup review — 2026-11-11
+
+Independent GPT-6.1 Sol review found that appointment API failures were displayed as no search matches and repeated result buttons lacked unique accessible names. Both were repaired; EN/AR browser proof and lint passed on re-review, with readable Arabic mobile results and error state. Final verdict: Accept With Conditions. The preferred named reviewer models were unavailable. Signed-in production lookup UAT remains; past calendar hours stay collapsed after closing a searched booking's detail until staff expands them.
+
+Production workflow 43011906177 passed for cad0532. Public health returned 200 with the matching revision after deployment. No production booking data was queried in the unsigned smoke check.
+
+## Booking calendar phase 1 review — 2026-11-10
+
+The independent GPT-6.1 Sol reviewer first returned Needs Repair because empty subslots collapsed beside occupied subslots, the plus button scrolled away, the badge treated past/read-only slots as full, and the hourly text hardcoded three. These were repaired. The second reviewer returned Accept With Conditions after inspecting EN/AR detail screenshots and independently passing the two-branch browser proof and diff check. Final accessibility/build checks remain for release; the requested preferred named reviewer was unavailable.

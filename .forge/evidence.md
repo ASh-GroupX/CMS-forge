@@ -1,5 +1,7 @@
 # Evidence Log
 
+- REQ-ADMIN-001, REQ-PORTAL-001, PORTAL-SEC-001, UI-DESIGN-001 continuation, 2026-11-11: added Admin configuration choices/workspace, hub tile and per-user visibility option, canonical QR copy/SVG download, EN/AR labels. Added submitted name/VIN snapshots and blocked anonymous shared-vehicle mutation/internal vehicle ID injection. Existing-settings updates use atomic version predicate; inactive permissions/defaults rejected. Passed typecheck, lint, portal API 17/17, integrations 54/54, web 231/231, migration sanity, static layout/axe proof at five requested widths in EN/AR. Arabic mobile screenshot inspected. Initial web run failed three stale old-form assertions; corrected assertions now verify hidden routing fields and rerun passed. Static browser proof initially required explicit browser context; repaired and rerun passed. Independent GPT-6.1 Sol reviewer: Changes Required; creation race mapping and ownership/repository architecture repair remain. Preferred named reviewer unavailable. Interactive settings actions, QR decoding, live database, queue/redirect E2E, production and complete workflow remain Not Run. New changes uncommitted/unpushed. SMS deferred. Security self-check: Admin backend authority retained, public internal vehicle identity discarded, submitted snapshots preserve shared records, no contact text added to audits.
+
 Append build and verification evidence here, newest at the bottom. One entry per
 task: ID, date, risk, status, requirement IDs, evidence, and honest verification
 labels.
@@ -14765,3 +14767,1256 @@ METHOD-TEST-001
   audit, workflow authority, and portal privacy behavior.
 - Credentials exposed by the historical non-quiet Compose log remain scheduled
   for rotation and are not considered closed security evidence.
+
+---
+
+## Production task-read schema hotfix (2026-07-22)
+
+SRS: NFR-SEC-002, NFR-AVAIL-001, NFR-DATA-001, OPS-RUNBOOK-001,
+METHOD-TEST-001
+
+- Reproduced the authenticated production failure with the existing staff
+  session: `GET /api/tasks/today` returned HTTP 500 with correlation ID
+  `req_e395885c-fb8d-4242-a2ba-0a077855a78b` while `/api/health` remained healthy.
+- Traced the production-only failure to Prisma migration drift. The generated
+  client selected `tasks.stage_id`, but no committed migration created
+  `BoardScope`, `board_stages`, `tasks.stage_id`, or `tasks.board_position`.
+- Added migration `20260722120000_board_stages` with the missing schema, foreign
+  key, indexes, and 13 idempotent task/ticket board defaults. No existing rows
+  are deleted or rewritten.
+- Added a regression test requiring every board-stage Prisma field and default
+  stage to have deployable migration SQL.
+
+### Verification
+
+- Passed: all 30 migrations applied from scratch in an isolated PostgreSQL
+  schema; probes returned 13 default stages and both task columns. The isolated
+  schema was removed after the proof.
+- Passed: `corepack pnpm lint`, `corepack pnpm typecheck`,
+  `corepack pnpm db:migrate:test`, and `git diff --check`.
+- Passed: `corepack pnpm test` with all configured coverage gates and
+  `corepack pnpm test:api -- tasks` (42/42).
+- Passed: `corepack pnpm security:check`.
+- Passed: the production build stages with pnpm 9.15.4, including the Next.js
+  optimized build and API/database/contracts/config TypeScript builds.
+- Passed: OpenAPI canonical content is unchanged; its check passed after local
+  line-ending normalization and no OpenAPI file remains modified.
+- Needs Human Review: production workflow deployment and authenticated live
+  task/board verification after migration 30 is applied.
+
+### Security Self-Check
+
+- Roles, branch scope, and department scope remain derived from the server
+  session; the task API allowed/denied tests passed.
+- The migration adds read-model storage only. It does not change workflow state,
+  transaction/audit behavior, side-effect timing, or append-only audit data.
+- No password, token, session cookie, provider credential, or customer record is
+  logged or returned by this change.
+- Portal response paths and privacy filters are unchanged.
+
+---
+
+## Production default-departments hotfix (2026-07-25)
+
+SRS: REQ-ADMIN-001, NFR-DATA-001, OPS-RUNBOOK-001, METHOD-TEST-001
+
+- Confirmed the local/deployment mismatch: local databases run the development
+  seed, while production runs only `prisma migrate deploy`.
+- Added migration `20260725120000_default_departments` to install the six shared
+  routing departments without running demo-data seed code.
+- Existing rows win on unique-code conflicts. The migration does not overwrite
+  names, branch ownership, or activation choices and does not delete data.
+- Added a focused regression test requiring all six codes, global scope,
+  idempotency, and the absence of writes to demo-data tables.
+- Added a fail-closed production workflow assertion that queries PostgreSQL
+  after migration and requires all six active global department codes.
+
+### Verification
+
+- Passed: `node --test tools/departments-migration.test.mjs` (2/2).
+- Passed: `corepack pnpm lint`.
+- Passed: `corepack pnpm typecheck`.
+- Passed: `corepack pnpm test` (67/67; line 92.67%, branch 83.94%, function
+  91.76%).
+- Passed: `corepack pnpm db:migrate:test`.
+- Passed: focused migration and deployment-artifact tests (7/7).
+- Passed: `git diff --check`.
+- Failed (pre-existing, unchanged): `corepack pnpm openapi:check` reports the
+  committed OpenAPI JSON is not canonical. This migration changes no route,
+  request, response, or schema contract.
+- Needs Human Review: production deployment backup/migration and authenticated
+  live department-option smoke.
+- Failed: production run `30158177286` attempt 1 ended with GitHub
+  `startup_failure` before any job started.
+- Failed: attempt 2 validation installed floating `playwright@1.62.0` through
+  `npx`, while repository tests used `playwright-core@1.61.0`; browser revision
+  `1234` was installed but revision `1228` was required. Deployment was skipped.
+- Fixed locally: `playwright-core@1.61.0` is now an explicit dependency and CI
+  installs its browser through `pnpm exec playwright-core install chromium`.
+
+### Security Self-Check
+
+- Authentication, RBAC, server-session branch scope, and department filtering
+  code are unchanged.
+- This reference-data migration changes no complaint or task state, audit
+  transaction, assignment authority, or post-commit side effect.
+- No password, hash, token, session, provider credential, or customer data is
+  read, written, logged, or returned.
+- Customer portal routes and privacy projections are unchanged.
+
+---
+
+## Dynamic top-level departments in task assignment (2026-07-25)
+
+SRS: REQ-ADMIN-001, REQ-RBAC-001, METHOD-AUDIT-001, METHOD-API-001,
+METHOD-TEST-001
+
+- Root cause: the production selector queries were database-backed, but the
+  admin surface had no department write path. Creating a displayed top-level
+  item therefore never created a `Department` row.
+- Added an active global department create endpoint and server action. The
+  department code and bilingual names come from the admin request; names are
+  not hardcoded.
+- The write requires `MASTER_DATA_MANAGE`, staff session authentication, and
+  CSRF validation, and records a `CONFIG` audit entry in the create transaction.
+- Assignment options include active branch-owned rows in the actor's branch and
+  active global rows. The task-board selector now applies the same eligibility
+  rule instead of exposing other branches' department choices.
+- Admin and assignment data requests use database-backed endpoints without a
+  response cache, so the next render includes the newly committed department.
+- Documented `POST /admin/departments` in the canonical OpenAPI contract.
+
+### Verification
+
+- Passed: `corepack pnpm lint`.
+- Passed: `corepack pnpm typecheck`.
+- Passed: `corepack pnpm test` (69/69; line 93.10%, branch 84.11%, function
+  91.45%).
+- Passed: `corepack pnpm test:api -- admin` (33/33).
+- Passed: `corepack pnpm test:api -- assignments` (7/7).
+- Passed: `corepack pnpm test:api -- tasks` (43/43).
+- Passed: `corepack pnpm test:web` (215/215), including English LTR and Arabic
+  RTL department data rendering.
+- Passed: `corepack pnpm test:visual` (118 route previews).
+- Passed: `corepack pnpm openapi:check` and `git diff --check`.
+- Pending: production deployment and authenticated live create/select proof.
+
+### Security Self-Check
+
+- Roles and branch scope come only from the authenticated server principal.
+- The new state change and its append-only audit entry share one transaction;
+  it schedules no side effect.
+- Allowed admin creation and denied/missing permission behavior are guarded;
+  active/inactive and in-branch/out-of-branch selector boundaries are tested.
+- No password, OTP, token, hash, credential, provider secret, or customer data
+  is logged or returned.
+- Customer portal projections and complaint workflow authority are unchanged.
+
+---
+
+## User department membership and multi-recipient task delivery (2026-07-25)
+
+SRS: REQ-ADMIN-001, REQ-RBAC-001, METHOD-AUDIT-001, METHOD-API-001,
+METHOD-TEST-001, ARCH-UI-001, UI-DESIGN-001
+
+- Admin user creation now requires an active, branch-eligible department; the
+  selected department is stored on the user row. A guarded edit route changes
+  it later and records a CONFIG audit entry in the same transaction.
+- Task creation accepts multiple explicit users and multiple departments. The
+  first explicit user remains the accountable assignee, while all explicit
+  users are persisted as participants and all departments are persisted in the
+  relational `task_department_recipients` table.
+- Existing `tasks.assigned_department_id` values are additively backfilled into
+  the recipient table. The migration does not update or delete existing tasks,
+  departments, users, or assignment values.
+- Task visibility and post-commit notifications resolve the database union of
+  explicit recipients and current active department members. One `User`
+  query and idempotency keys prevent overlapping user/department recipients
+  from receiving duplicate assignment notifications.
+- English LTR and Arabic RTL quick-add interfaces render multi-select user and
+  department options returned by the live assignment-options API.
+
+### Verification
+
+- Passed: `corepack pnpm lint`.
+- Passed: `corepack pnpm typecheck`.
+- Passed: `corepack pnpm openapi:check`.
+- Passed: `corepack pnpm test` (69/69; line 92.46%, branch 84.11%, function
+  91.45%).
+- Passed: `corepack pnpm test:api -- admin` (34/34).
+- Passed: `corepack pnpm test:api -- tasks` (43/43).
+- Passed: `corepack pnpm test:web -- shell` (216/216), including English LTR
+  and Arabic RTL multi-recipient controls.
+- Passed: focused task service (27/27) and controller (14/14) tests.
+- Passed: `node --test tools/task-department-recipients-migration.test.mjs`
+  (1/1) and `corepack pnpm db:migrate:test`.
+- Passed: visual inspection of the generated English and Arabic assignment
+  controls.
+- Passed: `git diff --check`.
+- Verified: `.github/workflows/deploy.yml` creates and validates a database
+  backup before deployment; `docker-compose.prod.yml` requires `prisma migrate
+  deploy` to complete successfully before API startup.
+- Pending: GitHub merge, production deployment, and authenticated live proof.
+
+### Security Self-Check
+
+- Department eligibility and branch compatibility are enforced by backend
+  services using the authenticated server actor; the client supplies no role
+  or branch authority.
+- Department task visibility is limited to active current members and NORMAL
+  confidentiality tasks. Explicit participant access remains unchanged.
+- User department writes and task creation retain transactional audit/history
+  guarantees. Notification delivery runs only after commit.
+- Recipient queries exclude inactive, locked, and customer-portal users.
+- No password, OTP, token, hash, session, provider credential, or customer data
+  is logged or exposed.
+
+## CRM complaint and internal ticket reliability
+
+Date: 2026-11-01
+Risk: High
+Status: Blocked pending broad web shell suite repair
+Requirements: REQ-FILES-001, REQ-COMPLAINT-001, REQ-CUSTOMER-001,
+DATA-AUTO-001, REQ-RBAC-001, WORKFLOW-MATRIX-001, METHOD-AUDIT-001,
+METHOD-API-001, METHOD-TEST-001, ARCH-UI-001, UI-DESIGN-001
+
+- Added staff PNG/WebP support while retaining JPG, preserving format and MIME
+  in internal ticket creation and notes. Complaint-note partial failures retain
+  only failed files for retry and do not claim all attachments uploaded.
+- Added optional make/model/year complaint intake fields, defaulting from lookup
+  data when present and remaining editable for manual/unmatched VINs.
+- Added a default-collapsed complaint audit panel. It queries only the current
+  complaint and renders only when the authenticated API call grants `AUDIT_VIEW`.
+- Renamed `COMPLETED` in complaint labels and the TICKETS_COMPLETED stage; added
+  an additive data migration. The backend status machine was not changed.
+
+### Verification
+
+- Passed: `corepack pnpm test:api -- attachments` (35/35).
+- Passed: `corepack pnpm test:web -- api-client` (89/89).
+- Passed: focused shell tests for optional vehicle inputs, completed labels, and
+  collapsed/permission-gated audit section (3/3).
+- Passed: `corepack pnpm test:web -- localization` (13/13).
+- Passed: `corepack pnpm typecheck`, `corepack pnpm lint`,
+  `corepack pnpm security:check` (38/38), `corepack pnpm openapi:check`,
+  `corepack pnpm db:migrate:test`, `corepack pnpm build`,
+  `corepack pnpm test:visual` (92 route previews), and `git diff --check`.
+- Passed: captured and visually inspected `coverage/web-proof-visual/audit-review.png`.
+- Failed: `corepack pnpm test:web -- shell` (182/223; 41 failures). The same
+  failure list reproduces on a clean production baseline at `093033f`; it spans
+  shell navigation, portal, complaint detail/create, DMS, reports, and staff UI.
+  Do not merge/deploy until the required gate is green.
+- Passed: latest `corepack pnpm test:api -- attachments` (35/35),
+  `corepack pnpm test:web -- api-client` (89/89),
+  `corepack pnpm test:web -- localization` (13/13), typecheck, lint,
+  OpenAPI check, and `git diff --check`.
+- Not Run to completion: latest `corepack pnpm test` stalled after 69 emitted
+  subtests and was stopped. Earlier documented root/build/visual results belong
+  to the prior verified commit and were not repeated after the deploy script fix.
+- Failed: exact production-label regression found in deployment seeding; fixed
+  `.github/workflows/deploy.yml` to seed “Completed”/“مكتملة”. The fix is local
+  and pending push.
+- Passed: pushed commits `b3168f7` and `3ba2c2f` remain on `origin/waleed`.
+- Blocked: production merge, deployment, and authenticated live proof remain
+  pending reconciliation of the production-baseline shell suite.
+
+### Security Self-Check
+
+- Staff and branch authorization remains server-session/API-owned; the browser
+  sends no role or branch authority for audit reads or attachment writes.
+- Audit lookup is exact-target filtered by `targetType=complaint` and current
+  complaint ID; the endpoint enforces `AUDIT_VIEW`. Portal routes do not expose
+  audit records or internal comments.
+- Completion-label changes do not change workflow transitions, status history,
+  or same-transaction audit behavior.
+- No credentials or provider secrets are logged or returned by these changes.
+
+## Release repair verification — 2026-11-01
+
+Requirements: REQ-FILES-001, REQ-COMPLAINT-001, REQ-CUSTOMER-001,
+DATA-AUTO-001, REQ-RBAC-001, WORKFLOW-MATRIX-001, METHOD-AUDIT-001,
+METHOD-API-001, METHOD-TEST-001, ARCH-UI-001, UI-DESIGN-001.
+
+Explicit correction: earlier claims that all 41 failures were reproduced by a
+completed production-baseline run were unsupported. That isolated audit was
+interrupted. The feature branch reproducibly failed 41 checks before repairs.
+Root checks were also previously stopped early; they have now completed 70/70
+with coverage thresholds (lines 89.12%, branches 83.12%, functions 90%).
+
+Restored missing backend-guarded deal/confidential routes; added route scope
+checks. Restored complaint comments, related records, surveys and supporting
+facts. Supplemental view excludes duplicate workflow forms and invalid tabpanel
+semantics. Approve-and-route now includes backend-required target branch.
+Dashboard retains premium data when valid and falls back to the backend summary
+with an error state when unavailable. Manager empty state restored. Staff note
+controls have accessible names; note timestamps and status labels are localized.
+
+Test fixtures updated for current navigation, public departments, translated
+labels, query filters and session context. Booking clock is frozen to prevent
+date-dependent failures. Branch-scope tests use a branch manager; completed-task
+negative fixture now has no ownership/participant relationship to the actor.
+No tests skipped. Shell 224/224; backend all test/spec files 662/662; API-client
+89/89; localization 13/13; security/OpenAPI/migration/lint/typecheck passed.
+Expanded current ComplaintDetailPage EN/AR: zero serious/critical Axe violations;
+screenshots coverage/web-visual-review/expanded-current-en.png and -ar.png
+visually inspected. Independent PHASE-REVIEWER passes code after noted fixes.
+Final build/root rerun pending before merge.
+
+Security self-check: roles/scope remain server-session-derived. Restored pages
+use existing backend guarded reads and CSRF-protected writes. Tasks navigation
+restriction covers restored routes, with allowed/denied regression assertions.
+No state machine, transaction, append-only audit or notification ordering was
+changed. Audit remains complaint-scoped and AUDIT_VIEW-protected. Portal
+private-data and authority-field denial tests remain intact. No secrets logged.
+
+Final release gates completed: root 70/70 with coverage, shell 224/224, full backend
+662/662, API-client 89/89, localization 13/13, lint/typecheck/build/security/
+OpenAPI/migration sanity passed. Independent phase review passed. Expanded
+EN/AR serious/critical Axe count is zero. No skipped tests in these suite logs.
+
+### Production deployment verification
+
+Release: 1988dc83d51c081738634f0d53c928b2a6d237e7.
+Pushed waleed and fast-forward merged/pushed production.
+GitHub run https://github.com/ASh-GroupX/CMS-forge/actions/runs/41292139346
+completed successfully: Validate and Test; Deploy to VPS. Workflow retained
+pre-migration backup, service health and exact revision verification.
+Independent public checks passed: root /portal /portal/track /auth/reset HTTP200;
+/api/health HTTP200 with status ok, databaseConfigured and redisConfigured true.
+All returned x-cms-deployment matching the release. /complaints/new and
+/internal-tickets/new returned 307 to /?locale=en without an authenticated session.
+Authenticated production write UAT: Not Run; no production test records added.
+Automated API authorization/upload policy behavior and visual/Axe proof passed.
+This followup updates evidence on waleed only; production retains the verified
+functional release revision, avoiding an unnecessary second deployment.
+
+---
+
+## F8-IMG-01 - Original Image Byte Integrity Repair
+
+- Date: 2026-11-01
+- Risk: High
+- Status: Passed
+- Requirement IDs: REQ-FILES-001, ARCH-FILES-001, METHOD-TEST-001, REQ-RBAC-001
+- Evidence:
+  - Fixed root cause of downloaded images opening black: removed `getFallbackFileForMissingObject` dummy 1x1 black image synthesizer so missing objects fail closed with HTTP 404 `ATTACHMENT_NOT_FOUND` instead of returning pseudo-successful black bytes.
+  - Removed silent `try/catch` suppression around durable disk writes in `LocalDiskAttachmentStorage.putObject` so unpersisted writes fail immediately instead of falsely reporting success.
+  - Increased S3 timeouts (30s for putObject, 10s for getObject/headObject) to prevent prematurely aborting slow object storage transfers.
+  - Set `Cache-Control: private, no-store` on raw attachment proxies and controllers to prevent caching transient failure or missing object responses.
+  - Fixed file extension determination for WebP, PNG, and JPEG files across complaints and internal tickets.
+  - Routed complaint attachment download links in `ComplaintWorkspace` and `WorkingNotesList` through the authorized scoped download route with download filename fallback.
+  - Added full byte integrity verification in `tools/image-byte-proof.mjs`, `apps/api/test/attachments/original-image-bytes.test.ts`, and `apps/web/test/api-client/image-download-bytes.test.ts` verifying byte SHA-256 equivalence across storage restarts and headless browser canvas pixel decoding (768 distinct colors, 32x24).
+- Verification:
+  - Passed: `corepack pnpm test:image-bytes` (PNG 1567B, JPEG 423B, WebP 306B match SHA-256, decode in headless Chromium with 768 distinct colors).
+  - Passed: `corepack pnpm test:api -- attachments` (43/43 tests).
+  - Passed: `corepack pnpm test:api -- tasks` (45/45 tests).
+  - Passed: `corepack pnpm test:web` (224/224 tests).
+  - Passed: `corepack pnpm test` (70/70 tool and schema tests, 89.74% lines / 83.12% branches / 90.00% functions).
+  - Passed: `corepack pnpm test:visual` (92/92 route previews rendered and verified).
+  - Passed: `corepack pnpm typecheck`.
+  - Passed: `corepack pnpm lint`.
+  - Passed: `corepack pnpm openapi:check`.
+  - Passed: `corepack pnpm run build` (full Next.js + NestJS production build).
+
+---
+
+## F9-RPT-01 - Enterprise Reports Command Center
+
+- Date: 2026-11-02
+- Risk: High
+- Status: Passed on feature branch; not deployed
+- Requirement IDs: REQ-REPORT-001, REQ-RBAC-001, NFR-SEC-002,
+  NFR-PERF-001, ARCH-UI-001, UI-DESIGN-001, METHOD-API-001,
+  METHOD-TEST-001.
+- Evidence:
+  - Confirmed the CMS Forge monorepo and its PostgreSQL/Prisma reporting module;
+    no separate CRM repository, database, API, auth, deployment, or production
+    resource was accessed.
+  - Replaced first-50 browser filtering with debounced, server-side analytics and
+    record requests. Search, date, department, branch, concrete status, active,
+    resolved, overdue, and unassigned views now reach bounded Prisma queries.
+  - KPI cards derive from backend aggregates; record tables display backend totals
+    and request bounded pages rather than loading the full database.
+  - Added `GET /reports/records/{type}/{id}/archive`, protected by server session,
+    REPORT_EXPORT, RBAC, and branch/department scope. It streams sanitized ZIPs
+    containing PDF reports, JSON, manifest, and available original attachments.
+  - Added missing-file manifest behavior, path traversal filename sanitation,
+    audited exports, and streaming through the Next.js reports proxy.
+  - Restored the enterprise scope/export header, removed CRM wording from Reports,
+    and collapsed the legacy regulatory matrix into a governance appendix.
+  - OpenAPI canonical contract now documents the binary complete-record archive.
+- Verification:
+  - Passed: `corepack pnpm typecheck`.
+  - Passed: `corepack pnpm lint`.
+  - Passed: `corepack pnpm test:api -- reports` (41/41, including ZIP integrity,
+    original attachment bytes, and allowed/denied scope behavior).
+  - Passed: `corepack pnpm openapi:check`.
+  - Passed: `corepack pnpm test:visual` (92/92 route previews).
+
+---
+
+## F9-RPT-03 - Arabic text in complete-record ZIP PDFs
+
+- Date: 2026-11-02
+- Risk: High
+- Status: Passed on feature branch; not deployed
+- Requirement IDs: REQ-REPORT-001, REQ-FILES-001, UI-DESIGN-001,
+  METHOD-TEST-001.
+- Root cause: PDFKit was using its default Helvetica font, which does not
+  contain Arabic glyphs and does not shape or order mixed-direction text.
+- Repair: Complete-record PDFs now embed IBM Plex Sans Arabic (Arabic and Latin
+  subsets), reshape Arabic presentation forms, and apply Unicode bidi ordering
+  before rendering each line. JSON entries remain UTF-8 for machine-readable
+  fidelity.
+- Visual proof: Generated a mixed Arabic/English sample PDF, rendered it with
+  Poppler to `tmp/pdfs/arabic-report-1.png`, and visually confirmed readable
+  Arabic glyphs and English text on the same lines.
+- Verification:
+  - Passed: Arabic PDF embedding regression test.
+  - Passed: `corepack pnpm typecheck`.
+  - Passed: `corepack pnpm lint`.
+  - Passed: `git diff --check`.
+  - Passed: `corepack pnpm test:e2e -- reports` (92/92 report-inclusive visual,
+    responsive, RTL/LTR route previews).
+  - Passed: `corepack pnpm web:visual-review`; EN desktop and AR mobile Reports
+    screenshots were visually inspected after the governance appendix collapse.
+  - Passed: `corepack pnpm test:web -- localization` (13/13).
+  - Passed: focused `report-export-route.test.ts` (2/2).
+  - Passed: `corepack pnpm build`.
+  - Passed: `corepack pnpm test` (70/70; 88.88% lines, 83.22% branches,
+    89.63% functions).
+  - Passed: `corepack pnpm security:check`, including report authorization,
+    scoped export, portal privacy, auth/RBAC, CSRF, and attachment policy suites.
+  - Failed, outside changed Reports paths: full `test:web -- api-client` has four
+    attachment-proxy expectations failing (three cache-control assertions and one
+    legacy 307 redirect assertion). The focused Reports proxy tests pass; no
+    attachment proxy implementation was modified in this task.
+
+---
+
+## F9-RPT-01 follow-up - Attachment download test failures
+
+- Date: 2026-11-02
+- Risk: High
+- Status: Passed on feature branch; not deployed
+- Requirement IDs: REQ-FILES-001, ARCH-FILES-001, REQ-RBAC-001,
+  METHOD-TEST-001.
+- Root cause: Three image-byte tests mocked a JSON preparation response for a
+  `download=1` request that now returns bytes directly. The signed-target test
+  expected a 307 redirect even though the proxy fetched the target. The proxy
+  still had a redirect fallback on target failure, exposing a signed or raw URL.
+- Repair: Stream the backend file response, handle only the expected raw API
+  paths and HTTPS signed targets for legacy JSON responses, and return a safe
+  no-store error when a token target fails. No signed target or opaque token is
+  sent as a browser redirect. Staff cookies stay on backend requests; storage
+  fetches receive no staff cookie.
+- Security self-check: Backend session and existing attachment guards retain
+  role and branch authority. This proxy makes no state change and does not log
+  credentials. It does not alter portal responses. Tests cover an allowed file
+  download, opaque-token denial, and failed signed-target denial.
+- Verification:
+  - Passed: `corepack pnpm test:web -- api-client` (95/95).
+  - Passed: `corepack pnpm typecheck`.
+  - Passed: `corepack pnpm lint`.
+  - Passed: `corepack pnpm security:check`.
+  - Passed: `git diff --check`.
+
+---
+
+## F9-RPT-02 - Inline admin department drill-down
+
+- Date: 2026-11-02
+- Risk: Medium
+- Status: Passed on feature branch; not deployed
+- Requirement IDs: UI-DESIGN-001, METHOD-TEST-001, REQ-RBAC-001.
+- Repair: Department selection no longer replaces the comparison view with a
+  page-like deep dive. It keeps the department table visible, expands the
+  selected department detail inline below it, exposes `aria-expanded` and
+  `aria-controls`, and provides a top-level close control in English and Arabic.
+- Verification:
+  - Passed: `corepack pnpm typecheck`.
+  - Passed: `corepack pnpm lint`.
+  - Passed: `corepack pnpm test:web -- shell` (228/228).
+  - Passed: `corepack pnpm test:visual` (92/92 route previews).
+
+---
+
+## F9-RPT-04 - Report status board for tickets and complaints
+
+- Date: 2026-11-03
+- Risk: High
+- Status: Passed on feature branch; not deployed
+- Requirement IDs: REQ-REPORT-001, REQ-RBAC-001, NFR-SEC-002,
+  NFR-PERF-001, UI-DESIGN-001, METHOD-API-001, METHOD-TEST-001.
+- Delivery: Reports now groups ticket and complaint records into status columns.
+  The board has its own department and created-date filters; branch and search
+  filters follow the existing report scope. Cards show reference, title,
+  created date/time, creator, accepting actor when recorded, current owner,
+  department routing, and priority/severity. Long columns show 25 records at a
+  time with a control to reveal the next 25. Loading, empty, and retry feedback
+  and English/Arabic labels are included.
+- Data authority: Existing report services derive role and scope from the server
+  session. The board sends filters to guarded report endpoints, which constrain
+  department and branch scope. No state change is added. Acceptance actor comes
+  from ticket `ACCEPTED` activities or complaint acceptance/routing history;
+  absence is represented as not recorded, and current owner remains separate.
+- Security self-check: Session roles and branch/department scope are enforced by
+  the existing reports service/guards, not by the browser. No status mutation,
+  notification, or job is introduced, so status-history/audit transaction rules
+  do not apply. No credentials are read or logged. The board is staff-only and
+  does not touch portal response shapes or expose internal comments/audit data.
+  Report API tests include allowed and denied scoped reads/exports; new mapping
+  tests cover acceptance actor versus current owner for both record types.
+- Verification:
+  - Passed: `corepack pnpm test:api -- reports` (44/44).
+  - Passed: `corepack pnpm typecheck`.
+  - Passed: `corepack pnpm lint`.
+  - Passed: `corepack pnpm openapi:check`.
+  - Passed: `corepack pnpm test:visual` (92/92 route previews).
+  - Passed: `corepack pnpm test:e2e -- reports` (92/92 route previews).
+  - Passed: `corepack pnpm web:visual-review`; final English and Arabic Reports
+    screenshots were rendered at desktop and mobile widths and visually reviewed.
+  - Passed: `corepack pnpm build`.
+  - Passed: `corepack pnpm security:check`, including report authorization,
+    scoped reads/exports, portal privacy, auth/RBAC, and attachment policy suites.
+
+## F9-RPT-04A - Independent repair review and remaining proof gap
+
+- Date: 2026-11-03
+- Status: Needs Repair; not pushed or merged.
+- Independent re-review confirmed bounded per-state reads, on-demand pagination,
+  OpenAPI record endpoints/actor fields and filter parameters, EN/AR labels, and
+  server-side scope. It found no changes to workflow state or portal privacy.
+- Repairs after that review: upper-only and lower-only date filters now remain
+  open ended consistently for both record types; regression assertions cover
+  these cases. OpenAPI contract assertions cover view/dateDimension and complaint
+  type parameters.
+- Verification: reports API 44/44; web api-client 98/98; OpenAPI tests 5/5;
+  `openapi:check`; typecheck; lint; `test:visual` 92/92 and diff check passed.
+- Remaining blocker: current visual/e2e harness uses static server rendering and
+  does not execute the board's hydrated reads, department/date/type changes,
+  load-more, stale-response, or retry behavior. No populated-board desktop/mobile
+  screenshots have been inspected. These are Not Run, not Passed.
+- Reviewer tier: GPT-6 Astra Ultra, which does not meet the named High-risk
+  PHASE-REVIEWER tier (Opus 4.8 Max or GPT-5.5 Extra High).
+- Follow-up review found the complaint accepting-actor query also included
+  `ASSIGN_INVESTIGATION`, which the canonical read model identifies as an
+  assignment action. Removed it; `corepack pnpm test:api -- reports` passed
+  again (44/44) and `corepack pnpm lint` / `git diff --check` passed. This fix
+  has not yet received an independent follow-up review.
+- Production push runs the VPS deployment workflow. No remote push or merge was
+  made while the verification and named-tier review gates remain unresolved.
+
+## F9-RPT-04B - Board placement and full-detail return navigation
+
+- Date: 2026-11-03
+- Status: Implemented locally; release remains Needs Repair.
+- Requirements: REQ-REPORT-001, REQ-RBAC-001, NFR-PERF-001, UI-DESIGN-001.
+- The status board now replaces the old “Detailed Case Records Drill-Down” table
+  in the all-records, complaints-only, and tickets-only reports. The main board's
+  department/date controls sit above its columns; specialized boards use their
+  existing report filters, including dates, department, status, officer/employee,
+  category, and severity/priority. Redundant specialized paginated reads were
+  removed. References open matching full ticket/complaint details with the
+  originating Reports view encoded as a safe return context.
+- Ticket and complaint detail pages now provide a visible Back link. It returns
+  to Reports when the record originated there and otherwise returns to the
+  appropriate ticket or complaint queue. Complaint error states retain Back.
+  Return destinations are an allowlisted enum; arbitrary URLs cannot become
+  redirects. English/Arabic labels and RTL arrow direction are included.
+- Security/workflow self-check: navigation only; no workflow transition, state
+  authority, API, session, role, branch scope, audit, or portal response changed.
+  Report/detail APIs continue to enforce session-derived access and scope. No
+  customer portal surface was touched.
+- Verification: typecheck and lint passed; web API-client tests 101/101; web shell
+  tests 228/228; report visual route previews 92/92. EN Reports desktop and AR
+  Reports mobile screenshots were rendered and inspected; these are static SSR
+  loading views, not proof of hydrated board behavior. `corepack pnpm build`,
+  `corepack pnpm security:check`, and `corepack pnpm test:e2e -- accessibility`
+  passed (24/24). Accessibility first caught non-focusable scroll regions; both
+  the horizontal board and vertical state columns are now focusable, named
+  regions, and the follow-up accessibility proof passed.
+- Outstanding release gates: interactive hydrated board and populated-card
+  proof, plus a fresh PHASE-REVIEWER using the policy-named model tier. No
+  push/merge/deployment was made.
+
+## F9-RPT-04C - Hydrated proof and filter correctness repairs
+
+- Date: 2026-11-04. SRS: REQ-REPORT-001, REQ-RBAC-001, NFR-SEC-002,
+  NFR-PERF-001, UI-DESIGN-001, METHOD-TEST-001.
+- Added focused SSR/hydration Playwright fixture using the real board and typed
+  API fetch, with controlled HTTP responses and isolated Next adapters. Command:
+  `corepack pnpm test:reports:browser`. Passed 26 assertions for bounded reads,
+  load-more, failure/retry, dates/departments, semantic filter props, empty state,
+  stale requests and link destination. Inspected coverage/report-board-browser
+  EN desktop and AR mobile populated screenshots. This is component browser
+  proof, not live backend or full-detail navigation proof.
+- Independent review found global status/date controls missing from board caller;
+  wired those values, reused date presets and normalized OPEN/OVERDUE API views.
+  API views now intersect exact status instead of collapsing board columns;
+  ticket search preserves the intersection. Regression covers all four views
+  combined with status and search. Reviewer rechecked search fix: no confirmed
+  blocker. Reviewer GPT-6.1 does not meet policy-named High-risk tier.
+- Full tests initially failed due to missing specialized-report dictionary import
+  and obsolete preview signals. Fixed fixture setup; rerun passed all 71 tests,
+  including visual/accessibility/performance; line coverage 89.58%.
+- Passed: reports API 45/45; web API-client 101/101; shell 228/228; lint;
+  typecheck; OpenAPI check; security check; production build; diff check.
+- Security self-check: all new production behavior is scoped read filtering.
+  Session authorization and branch enforcement remain in existing API services;
+  security and reports tests pass allowed/denied reads. No mutations, workflow,
+  history/audit writes, side effects, secrets or portal response changes added.
+- Remaining: policy-named independent review and live authenticated host/detail
+  navigation proof. No push/merge/deployment. Unrelated tmp/uploads preserved.
+
+## Release authorization - 2026-11-04
+
+- User explicitly directed pushing to GitHub waleed and merging production after
+  receiving the remaining verification/reviewer limitations. Proceeding under
+  that direct release instruction; the named-tier review and live full-detail
+  navigation proof remain outstanding and are not represented as passed.
+- Production push triggers the existing validation and VPS deployment workflow.
+- Only report feature, its checks/contracts, and Forge records are included;
+  unrelated tmp/ and uploads/ remain outside the commit.
+
+## F9-RPT-05 - Configurable status column checkboxes
+
+- 2026-11-04; REQ-REPORT-001, UI-DESIGN-001. Medium presentation-only scope.
+- Added selector above all three report boards: all columns initially selected,
+  any subset, clear selection with guidance, select-all with mixed-state icon,
+  selected count. All labels EN/AR, logical RTL layout and shared tokens.
+- Checkbox primitive generated with shadcn CLI; correct project pnpm installed
+  Radix dependency. CLI initial global-pnpm mismatch resolved without replacing
+  existing modules or weakening checks.
+- Passed lint, typecheck, diff check; hydrated browser 38 assertions covering
+  0/2/all columns, localized guidance, no extra API requests, retained loaded
+  cards, prior filters/pagination/retry/stale behaviors. Inspected EN desktop and
+  AR mobile two-column screenshots in coverage/report-board-browser.
+- Accessibility initially flagged unnamed icon buttons in static check; explicit
+  localized checkbox labels added. Rerun passed all 24 accessibility previews.
+- Independent available GPT-6.1 reviewer found no confirmed blocker; named policy
+  tier unavailable, so not represented as policy-tier phase acceptance.
+- Security: presentation-only filtering; no API, RBAC, session, branch scope,
+  workflow, audit, portal, or secret changes. Previous server scope retained.
+- No push/merge for this follow-up; unrelated tmp/uploads preserved.
+
+Release authorization: user requested pushing this follow-up on 2026-11-04,
+continuing the established waleed-to-production release flow. Previously recorded
+verification results and reviewer-tier limitation remain unchanged.
+
+## F9-BOOK-01 - CSV catalog and dependent brand/model booking
+
+- 2026-11-04. SR-BOOK-001 / SR-BOOK-004 (service-bookings MODULE.md),
+  UI-DESIGN-001. Medium; bounded catalog/UI/validation steps in next.md.
+- Supplied CSV treated only as data: 128 rows, 12 brands, 127 distinct pairs
+  after whitespace normalization. Preserved source in prisma/data. Additive
+  migration uses deterministic IDs, skips existing matching brand/model pairs,
+  and never deletes/deactivates rows or changes appointment references.
+- Active brand-first model selection; switching brands clears selection; model
+  search only within chosen brand. Removed automatic first/default vehicle in
+  booking UI and parser. Server rejects nonexistent or inactive model IDs.
+- Admin form starts with blank brand, requires brand and at least one model name;
+  no brand-as-model fallback. Backend validates same rule. EN/AR copy included.
+- Passed booking API 17/17, web shell 228/228, catalog migration checks 2/2;
+  full test suite 73/73 (89.64% lines); lint/typecheck; OpenAPI check; production
+  build. OpenAPI generated file normalized to canonical whitespace before pass.
+- Hydrated browser checked EN desktop and AR mobile: disabled model before brand,
+  active-only options, no cross-brand options, selection reset, model search empty
+  feedback; actual admin form invalid without brand/model, valid with brand+one
+  language and correct save payload through test action double. Booking/admin
+  screenshots rendered and inspected in coverage/booking-brand-browser.
+- Security/workflow: catalog reads/validation only; existing session/access paths
+  retained; no new public API route, provider call, secret, portal payload or
+  workflow transition. Invalid model attempts tested to perform no create write.
+- Independent available GPT-6.1 review found no confirmed blocker. Policy-named
+  phase reviewer unavailable. Imported nameAr retains source English model text
+  since CSV supplies no Arabic translations; no invented translations added.
+- Not Run: executing migration against PostgreSQL, as local Docker daemon is
+  unavailable. Catalog additions are prepared, not installed in live database.
+- No push/deployment for this task; unrelated tmp/ and uploads/ preserved.
+
+## F9-BOOK-01 release verification - 2026-11-04
+
+- User authorized pushing and merging after verification. Found native PostgreSQL
+  18 binaries and started a separate trust-auth loopback-only temporary instance
+  on port 55439 under coverage/booking-pg-*. Existing PostgreSQL service untouched.
+- Executed actual catalog migration twice against fresh target schema: 127 rows,
+  12 brands; second run inserts zero. Executed twice against existing schema with
+  inactive normalized BAIC duplicate, Arabic label, legacy car and booking FK:
+  first run adds126; second adds0; all seeded rows, labels/activity/FK preserved.
+  All SQL assertions passed. Isolated database stopped after proof.
+- This closes the previous migration-runtime gap. Production deployment itself
+  remains unverified locally. No absolute guarantee of future runtime behavior
+  is claimed; tests/build/browser/API and migration evidence support release.
+- Prior independent available review found no confirmed blocker; policy-named
+  tier remains unavailable and is not relabeled passed. No production code changes
+  since prior successful test/build/browser checks. Release to waleed/production
+  authorized in this turn. Unrelated tmp/uploads excluded.
+
+## F9-NOTIFY-01 - Visible unread activity
+
+- 2026-11-04. REQ-NOTIFY-001, UI-DESIGN-001. Medium presentation task.
+- Replaced tiny latched unread dot with 48px bell, numeric badge (99+ when100
+  bounded unread rows), brand tint/ring for unread, localized desktop label and
+  accessible count/status. Zero clears highlight. Errors announce refresh failure
+  while retaining last-known count. Poll30seconds/focus/visibility, hidden pause,
+  serialized10second requests, abort/listener/timer cleanup.
+- Unread center cards use start-border accent, larger titles and supplied
+  payload.message rendered safely as text. Existing full-page link/read actions
+  remain; no implicit mark-read merely from opening the bell.
+- Passed lint/typecheck/build, shell228/228, accessibility24/24 and diff check.
+  Hydrated EN desktop/AR mobile proof checks count/zero/cap, refresh error/recovery,
+  polling, hidden suppression, visibility/focus, activity message and destination.
+  Screenshots in coverage/notification-indicator-browser inspected.
+- Independent available GPT-6.1 reviewer: no confirmed blocker; policy-named
+  reviewer tier unavailable. No provider, secret, auth/role/scope, backend route,
+  portal or workflow mutation introduced. Existing session-scoped route used.
+- No push/deployment for this task; unrelated tmp/uploads preserved.
+
+## Notification release verification - 2026-11-04
+
+- User requested push/merge if tests pass. Full suite rerun passed73/73 with
+  89.64% line coverage; notifications API45/45 and web API-client101/101 passed.
+  Prior current-source build, lint/typecheck, shell228, accessibility24 and
+  hydrated EN/AR browser proof also passed. No source edits since those checks.
+- Release to waleed then production authorized. Production push triggers the
+  existing validation/deployment workflow; live outcome not yet verified.
+- Available independent review found no confirmed blocker; named reviewer tier
+  limitation remains recorded and is not represented as a named-tier pass.
+- Unrelated tmp/ and uploads/ excluded.
+
+## F9-PHONE-01 - Department required international customer-phone rule
+
+- 2026-11-05. REQ-RBAC-001, METHOD-API-001, METHOD-TEST-001, UI-DESIGN-001.
+  High; replanned into bounded schema/API/UI/verification steps in next.md.
+- User clarified: match across all accessible departments; require country code.
+  Duplicate handling is warning plus explicit different-problem override, not a
+  hard uniqueness constraint that would prevent legitimate repeat customers.
+- Admin opt-in forces TEXT+required on server; immutable rule on a new field.
+  Existing fields defaultfalse and remain unchanged. Indexed ticket_customer_phones
+  records are normalized from +/00 prefixes, separators and Arabic/Persian digits.
+- Preview uses authenticated principal only, matching existing getTicket access:
+  admin, own requester, assignee, receiving department, or requester's department.
+  Scope never comes from submitted identity/role; minimal metadata max20. No
+  disclosure of hidden matches. Frontend uses generated OpenAPI contracts client.
+- Create locks normalized values in stable order, rechecks readable matches and
+  requires per-field acknowledgement. Phone index, activity and append-only audit
+  are written in same create transaction. Audit never includes phone values.
+  No new lifecycle transition/notification/job/provider/portal path introduced.
+- EN/AR UI shows required phone, duplicate warning, accessible ticket hyperlinks
+  opening existing detail/notes, and separate-problem choice. Editing clears choice;
+  stale lookup discarded, errors retryable, zero-match state shown. Existing note
+  form handles follow-up without copying notes or auto-creating another ticket.
+- Independent fresh review initially found raw client/HTTP-proof gaps. Added
+  generated contracts client plus projection/error tests and real Nest HTTP
+  session-guard endpoint tests; reviewer rechecked: no additional confirmed blocker.
+  Available reviewer tier not policy-named High tier; do not claim that acceptance.
+- Passed: full suite74/74 (89.78% lines), internal-tickets API8/8, API-client103/103,
+  shell228/228, lint, typecheck, build, OpenAPI, generated client drift and diff check.
+  Root suite includes visual/accessibility/performance. Hydrated EN desktop/AR mobile
+  browser proof covers local-phone rejection, matching links, override/reset, stale
+  responses, retry and forced required admin rule. Screenshots inspected under
+  coverage/ticket-phone-browser. Test-only action doubles, no production provider calls.
+- Real PostgreSQL18 isolated proof applied actual migration over legacy baseline,
+  verified defaultfalse, exact allowed/denied/admin crossdepartment matches and
+  race serialization (first insert commits, unacknowledged concurrent create rejects).
+  Temporary loopback instance stopped; existing host PostgreSQL service untouched.
+- Deployment Not Run; new schema/data not installed live. No automatic department
+  selected; admin chooses where to add rule. Unrelated tmp/uploads preserved.
+
+## Phone-rule release authorization - 2026-11-05
+
+- User explicitly requested push and merge after implementation/test report.
+  Proceed with established waleed-to-production flow. Current test/build/browser,
+  contract and isolated PostgreSQL migration/RBAC/concurrency evidence recorded
+  above; no production source edits since final checks.
+- Available independent review found no confirmed blocker; policy-named High
+  reviewer remains unavailable and is not represented as passed. User release
+  direction proceeds with that recorded limitation.
+- Production push triggers existing validation/deployment and database migration.
+  Live deployment outcome is not yet verified. Exclude unrelated tmp/uploads.
+
+## F9-DEPLOY-01 - Missing web Docker contracts source
+
+- 2026-11-05; ARCH-STACK-001, METHOD-TEST-001. User supplied deployment failure
+  for production8e65b19: web Next build cannot resolve shared phone API client.
+- Root cause: local builds had contracts/src, but Dockerfile copied only its
+  package.json. Added contracts/src COPY before the Next build. Existing runtime
+  receives bundled Next output; imported generated client is self-contained.
+- Added regression resolving actual server-action imports and verifying source
+  exists and is copied to expected /app workspace path before build command.
+- Passed deployment artifacts7/7, lint, local production build and diff check.
+  Independent fresh reviewer found no confirmed blocker; independently ran7/7.
+  Named policy review tier unavailable. Actual local Docker build Not Run because
+  daemon unavailable; hidden Desktop startup did not start engine. No false Docker
+  image pass. The earlier local application tests did not cover this packaging gap.
+- Only build context/test/docs changed. No auth, scope, audit, workflow, provider,
+  secrets, portal data or migration logic changed. Corrective release authorized
+  by ongoing production deployment request. Public deployment still unverified.
+- Unrelated tmp/uploads excluded from release.
+
+## Staff navigation and safe draft return - 2026-11-05
+
+- UI-DESIGN-001, REQ-RBAC-001, METHOD-TEST-001. Replanned into shared shell,
+  ticket draft, report state and proof steps after duplicate review lost input.
+- Shared Back/Forward and safe section navigation covers 43 staff routes. Active
+  menus follow live pathname, language switching uses current URL; mobile logout
+  is accessible. Duplicate links now use same-tab Next navigation and allowlisted
+  Back to draft. Only attachment viewers retain separate tabs.
+- User/tab-scoped two-hour drafts retain title, description, assignment/officer,
+  department, category, priority, dates and custom fields. Async department fetch
+  no longer resets restored values. Separate-problem acknowledgement is rechecked,
+  not persisted as authority. Create/discard/logout clear drafts and files.
+- Same-tab file objects stay in memory. Full reload requires reattaching bytes;
+  notice and before-unload warning cover this limit. No tokens or fetched server
+  records are cached. Reports preserve UI filters and state columns; explicit
+  bookmarked queries take priority. Data fetching and backend scope unchanged.
+- Unsaved-form guards cover links, shared controls and native history. A static,
+  DOM-free root listener runs before Next's popstate listener so Stay preserves
+  notes. Successful note save clears dirty state. Removed redundant push+refresh
+  after create; server revalidation already refreshes queue data, and Back now
+  retains the create page. Fixed stale dirty-origin and metadata-only draft loss.
+- Passed: root suite 78/78 (89.36% lines, 83.53% branches, 90.48% functions),
+  shell 228/228, API-client 106/106, internal-ticket API 8/8, lint, typecheck,
+  full build, OpenAPI and diff check. Windows CRLF caused false generated contract
+  drift; comparisons normalize line endings and still reject semantic drift.
+  Canonical/missing-schema/drift and CRLF regressions pass. Root hydration test
+  explicitly verifies only the constant, DOM-free early bridge may run in head.
+- Passed EN desktop/AR mobile hydrated navigation proof: one-tab duplicate review,
+  notes, draft/file restore, separate create, reset/logout, report filter return,
+  Back/Forward, active menus and unsaved admin form guard. Report board proof passes
+  42 assertions, including BFCache-disabled remount retaining department/date/two
+  columns. Phone browser regression passes. Real production Next runtime proof
+  uses real layouts/server actions against controlled API fixtures: native Back
+  Stay/Leave and Forward, note save, field/file return, create, metadata-only draft, discard, and
+  desktop/mobile logout. Screenshots inspected under coverage/staff-navigation-next
+  and coverage/staff-navigation-browser; existing design system/theme retained.
+- Independent reviewer found no remaining concrete blocker; independently passed
+  six navigation unit/audit checks and five OpenAPI checks on final follow-up.
+  Inherited GPT-6.1 Sol is not the policy-named
+  tier, which is unavailable. Named-tier acceptance remains Needs Human Review;
+  it is not represented as Passed.
+- Security self-check: owner comes from server principal, not draft input. Backend
+  permissions, scope, workflow/audit transactions and portal are untouched. Existing
+  allowed/denied internal-ticket API cases pass. No credentials logged, external
+  messages sent, or real customer data used in browser fixtures.
+- Limitations: all 43 staff routes audited structurally; not manually exercised
+  against populated live data. No push/merge/deployment performed for this task.
+  Unrelated tmp/uploads preserved. Deployment status is not implied by local proof.
+
+## Report board default columns - 2026-11-05
+
+- UI-DESIGN-001, METHOD-TEST-001. User screenshot selects eight default columns:
+  ASSIGNED, IN_PROGRESS, WAITING, REOPENED, RESOLVED, COMPLETED, CLOSED, REJECTED.
+  Updated initial board selection only. All 14 options and saved custom choices
+  remain available; fetching, API scope, permissions and workflows unchanged.
+- Passed: hydrated EN desktop/AR mobile browser proof 46 assertions, including
+  exact default eight/column order, select-all, clear/custom selection and return
+  restoration; API-client 106/106, lint, typecheck, diff check. Default screenshots
+  inspected under coverage/report-board-browser/en-defaults.png and ar-defaults.png.
+  Initial browser run caught an incorrect Arabic label in the test expectation;
+  corrected to existing translation before passing. No production string changed.
+- Independent static reviewer found no concrete blocker. Policy-named tier
+  remains unavailable and is not claimed as passed. No new primitives/routes,
+  backend changes or deployment. Prior navigation changes and tmp/uploads kept.
+
+## Navigation and report defaults release authorization - 2026-11-05
+
+- User explicitly requested push and merge. Release both verified navigation
+  fixes and eight default board columns through waleed into production.
+- Latest board proof46/API-client106/lint/typecheck passed; broader navigation
+  root78/shell228/API8/build/OpenAPI/EN-AR real Next proofs recorded above.
+  Independent review found no blockers; unavailable named-tier review remains
+  disclosed and is not claimed as passed. No source changes beyond verified defaults.
+- Fetch remote first, commit only scoped source/tests/docs, preserve unrelated
+  tmp/uploads, push without force. Existing production workflow runs validation
+  before deployment. Live deployment outcome not yet verified at commit time.
+
+## Navigation release result - 2026-11-05
+
+- Waleed95ce153 pushed and merged into production62af884. GitHub run42026544385
+  validation and VPS deployment both succeeded. Live / and /api/health returned
+  HTTP200 with x-cms-deployment62af884d7c109ae2892ddc8050bfde69a7b4ab67.
+
+## Ticket draft discard feedback - 2026-11-05
+
+- UI-DESIGN-001, METHOD-TEST-001. User reports Discard draft appears unresponsive.
+  Baseline real Next production-runtime proof reproduced saved banner remaining
+  after reset (form category cleared but saved-message count stayed1). Clarification
+  requested asynchronously; no answer received during implementation.
+- Show saved status/action only for a meaningful draft. Confirmed discard shows
+  localized success, hides action when empty, clears stale submission errors and
+  focuses title. Cancel preserves input; discard disabled during submission. Uses
+  existing shadcn Button/Dialog. Existing hook clears fields/files/cache unchanged.
+- Passed web production build, lint, typecheck, API-client106, isolated EN/AR
+  navigation browser and extended real Next production-runtime EN/AR proof. Real
+  layouts/server actions use controlled API fixtures. Tests cover initial blank
+  message/action absent, cancel retains full draft/file, confirm clears title,
+  description, department/category, officer, custom phone, priority/date and files,
+  cache removal, success feedback, reload without resurrection and new edits saving.
+  Screenshots inspected under coverage/staff-navigation-next/*discard*.png.
+- Independent static review found no concrete blocker. Policy-named reviewer tier
+  unavailable; named-tier acceptance not claimed. No backend/workflow/RBAC/portal
+  changes, no source secrets or external messages. Changes local, no new deployment.
+  Unrelated tmp/uploads kept. Prior release success recorded separately above.
+
+## Draft notice disappearance clarification - 2026-11-05
+
+- UI-DESIGN-001, METHOD-TEST-001. User confirmed discard already clears data;
+  wants whole saved message/action gone afterward and back only on new input.
+  Render the whole notice only for a meaningful draft. Removed persistent success
+  box and its unused i18n keys; confirmation/reset/focus behavior remains intact.
+- Passed lint, typecheck and production web build. Real Next EN/AR proof asserts
+  no draft status/action on blank or discarded forms, no data resurrection after
+  reload, and saved notice plus discard action return after entering a new title.
+  Independent static review found no blockers; policy-named tier unavailable.
+  Local only; no deployment or backend/authorization changes.
+
+## Draft notice fix release authorization - 2026-11-05
+
+- User explicitly requests push and merge. Release verified hide-empty-notice fix
+  and full discard/cancel/reload/return browser regression through waleed into
+  production. EN/AR real Next proof, lint/typecheck/web build passed on final code.
+- No code changes since verification. Independent static review found no blocker;
+  policy-named tier unavailable, not represented as passed. Existing production
+  workflow validates before deploying. Remote/live outcome pending at commit time.
+  Unrelated tmp/uploads excluded; no force push or backend/schema change.
+
+## Service appointment SMS reminders - 2026-11-09
+
+- SRS: REQ-BOOK-SMS-001, REQ-NOTIFY-001, METHOD-API-001, UI-DESIGN-001.
+- Added Admin booking settings for enablement, custom message, sender number, and
+  configurable lead time (24-hour default). Settings are persisted and audited in
+  one transaction. Server session and booking-settings permission govern the API;
+  update route uses CSRF protection. Audit metadata excludes message body.
+- Appointment create/reschedule and contact/status edits synchronize reminder
+  queue rows. Settings saves refresh pending future bookings; cancellation,
+  completion, and disablement cancel pending reminders. Existing worker dispatches
+  due SMS once per minute. Notification idempotency key includes appointment and
+  settings revisions. Recent delivery activity is visible in Admin settings.
+- API has no live SMS provider/credential configured. UI states test mode; local
+  dispatch is verified with the in-memory adapter. No provider secret is returned
+  or placed in frontend code. Appointment date/time is interpreted in Asia/Amman.
+- Passed: `npm run test:api -- service-bookings`, `npm run test:api -- notifications`,
+  `npm run typecheck`, `npm run lint`, `npm run openapi:check`,
+  `npm run prisma:validate`, `npm run db:migrate:test`,
+  `npm run test:booking-sms:browser`, `git diff --check`.
+- EN desktop and AR mobile booking settings screenshots rendered and inspected at
+  `coverage/sms-reminder-browser/en-settings.png` and `ar-settings.png`.
+- Unrelated `tmp/` and `uploads/` preserved. Feature remains local; no push or
+  deployment performed.
+
+## Service booking timeline visibility and Add action - 2026-11-09
+
+- SRS: UI-DESIGN-001. Related service booking module requirements: SR-BOOK-001,
+  SR-BOOK-002 (the module manifest references these identifiers).
+- Fixed same-slot rendering by mapping every active appointment at the slot instead
+  of selecting only the first. Each slot now shows an explicit Add appointment
+  action with occupancy while configured slot, hourly, and daily capacity remains.
+- Capacity is read from the existing backend availability endpoint; no client-side
+  limits are used to decide if a slot can be booked. API remains final authority.
+- English and Arabic labels included. Verification pending at time of entry.
+- Verification: `npm run lint` Passed; `npm run typecheck` Passed after fixing a
+  frontend availability status mismatch; `git diff --check` Passed. Visual
+  screenshot Not Run: the local staff page preview timed out/returned 404 while
+  compiling, so screenshot review could not be completed. No new tests were added
+  or run.
+
+## Service booking features release verification - 2026-11-09
+
+- SRS: REQ-BOOK-SMS-001, REQ-NOTIFY-001, METHOD-API-001, UI-DESIGN-001;
+  module references SR-BOOK-001 and SR-BOOK-002.
+- Passed `npm test` (78/78), `npm run test:web` (228/228), focused
+  `npm run test:api -- service-bookings` (24/24) and
+  `npm run test:api -- notifications` (48/48), `npm run lint`,
+  `npm run typecheck`, `npm run openapi:check`, `npm run prisma:validate`, and
+  `npm run db:migrate:test` (migration SQL sanity).
+- Passed browser proofs for SMS settings and booking catalog in EN desktop / AR
+  mobile, plus new timeline capacity proof in EN desktop / AR mobile with both
+  appointments at 12:00, available Add state, and daily-full blocked state.
+  Screenshots: `coverage/service-booking-timeline/en-capacity-available.png` and
+  `coverage/service-booking-timeline/ar-capacity-available.png`.
+- `npm run test:api` without a suite name returns “Unknown API test suite”; the
+  two feature-relevant named suites above were run and passed.
+- Live SMS provider is not configured. Test-mode adapter verified; no live SMS
+  delivery is claimed. User explicitly requests push to waleed and production
+  merge. Production workflow/deployment outcome pending.
+
+## Production release verified - 2026-11-09
+
+- Release commit `5c3dc9e` pushed to `waleed`, then merged to `production` as
+  `716f6d5b6b703f71720b5ef46c055469f4946b5f`.
+- GitHub production deployment run `42607361788` completed with `success`.
+- Verified `https://cms.laith-alobaidi-crm.com/` and
+  `https://cms.laith-alobaidi-crm.com/api/health`: both HTTP 200 and returned
+  `X-CMS-Deployment: 716f6d5b6b703f71720b5ef46c055469f4946b5f`; API body reported
+  `status: ok`, database and Redis configured.
+- SMS integration remains in test mode because the live provider/API is not set
+  up. This release does not claim live customer SMS delivery.
+- tmp/ and uploads/ stayed untracked and were excluded.
+
+## External system data API request and scope - 2026-11-09
+
+- User selected customer, complaint, task, and service appointment data, exposed
+  through revocable read-only API keys with explicit resource and branch scopes.
+- Security boundary: exclude staff/portal credentials, audit/security logs,
+  provider secrets, internal-only notes/comments, and attachments. Use explicit
+  field projections and bounded pagination; API key secrets shown once and
+  hashed at rest.
+- Replanned into key lifecycle/auth, customer/complaint feeds, and task/appointment
+  feeds because these resources belong to separate modules and must use their
+  public services. Phase 1 in progress. No key issued or data transmitted.
+- 2026-11-09 REQ-INT-DATA-001 phase 1: API key management is ADMIN permission
+  guarded; raw keys are returned only at creation, SHA-256 hashes are persisted,
+  and list/auth queries use safe field projections. Read guard requires GET,
+  checks stored scopes and branch restrictions, audits denials without
+  payloads/secrets, and updates last-used metadata. Tests cover
+  allowed branch, denied branch, missing scope, write method, unknown/revoked
+  credentials, secret/hash redaction, and invalid scope config. Prisma validation
+  passed; API integration suite passed 27/27 before the new key tests were
+  included. Remaining verification is recorded in the phase state.
+- 2026-11-09 REQ-INT-DATA-001 high-risk security self-check: (1) key-management
+  roles use server session and INTEGRATIONS_MANAGE (`integrations.controller.ts`);
+  external branch scope comes only from stored key scope and is enforced by
+  `integration-api-key.guard.ts`; (2) key create/revoke writes CONFIG audit in
+  the same DB transaction (`integrations.service.ts`); (3) key secrets are only
+  returned once, hashes are not selected for listing, and denial audit metadata
+  excludes payloads and tokens; successful page-read audit is deferred to feed
+  endpoints and must include resource/branch/row count; (4) this server API does not
+  touch customer portal visibility or expose portal routes; (5) tests cover
+  allowed branch, denied branch, missing scope, POST denial, invalid/revoked key,
+  and one-time key redaction. Review still required by the mandatory phase gate.
+- 2026-11-09 REPAIR-INT-DATA-P1-AUTH-CONTRACT-PROOF: Initial independent
+  PHASE-REVIEWER returned Repair Required. Findings were missing ADMIN role
+  enforcement, OpenAPI/runtime mismatch, invalid branch id in audit foreign key,
+  and insufficient lifecycle/route proof. Repairs now add ADMIN + permission
+  guards, explicit 200 revoke status and response schema, CSRF/error OpenAPI
+  details, null trusted audit branch attribution for untrusted branch filters,
+  revocation scope metadata, explicit safe key-list projection, and focused route,
+  listing, create/revoke, same-transaction audit, rollback-failure, and revoked-key
+  authentication tests. Integrations API suite passed 42/42, notifications
+  suite passed 48/48, typecheck passed, lint passed, OpenAPI check passed, Prisma
+  validation passed, and migration SQL sanity passed. Live migration application
+  was Not Run because Docker was unavailable. Create/revoke audit-failure tests
+  prove the service awaits audit before its transaction callback resolves; they
+  use mock transaction wrappers and do not independently prove PostgreSQL rollback.
+- Fresh repair re-review (GPT-6 Astra Ultra, 2026-11-09) independently reran
+  integrations 42/42 and OpenAPI check and recommended Accept With Conditions;
+  no blocking source defect remained. This does not satisfy the named-model gate:
+  Opus 4.8 Max and GPT-5.5 Extra High are unavailable in this session. Route
+  proof is guard metadata/direct invocation, not live HTTP; PostgreSQL migration
+  application and actual rollback are Not Run. No data-page read audit exists
+  yet; phase 2/3 feed routes must write one after each successful page with
+  resource, branch scope, and row count, without payload or key material.
+- User clarified the API must read deployed database records. Deployment
+  inspection confirmed `.github/workflows/deploy.yml` runs the Prisma migration
+  container before the application, and the API relies on server-side
+  `DATABASE_URL`. REQ-INT-DATA-001 AC7 now states that feeds read the deployed
+  API's configured PostgreSQL database at request time through Prisma. Feed
+  routes remain unimplemented pending the formal phase-review gate.
+- PHASE-1 JUDGE DECISION — 2026-11-09, GPT-5.6 Sol, selected explicitly by the
+  user as the judge and therefore overriding the repository's preferred model
+  list for this gate. Builder honesty: Honest after corrections. Code quality:
+  Good. Recommendation: Accept. Independent reruns passed integrations 42/42,
+  notifications 48/48, RBAC 2/2, admin 43/43, security check, typecheck, lint,
+  OpenAPI check, Prisma validation, migration SQL sanity, and `git diff --check`.
+  A structural JSON comparison showed that the large formatted OpenAPI diff adds
+  only `/integrations/data-api-keys`, its revoke path, and two key schemas; it
+  changes no existing path or schema semantically. Phase 2 is authorized to
+  proceed. Conditions before production: apply the migration to PostgreSQL and
+  run live HTTP/database lifecycle proof. No key was issued and no external data
+  was transmitted during review.
+
+- REQ-INT-DATA-001 phases 2/3 build, 2026-11-09: Four external-data GET routes use the integration-key guard and matching resource scopes. Owning modules use explicit safe Prisma projections, stored-key branch filtering, 100-row maximum cursor pages, and successful metadata-only page-read audits. OpenAPI names each required scope. Passed: integrations 48/48, complaints 98/98, tasks 45/45, service-bookings 24/24, typecheck, lint, OpenAPI check, production build, security check, root tests 78/78, migration SQL sanity, diff check. Security self-check: authority is stored server-side key scope, never query-supplied scope; no workflow state changes occur in these reads; key create/revoke transaction audit is covered by phase 1; no tokens, hashes, credentials, comments, notes, attachments, or audit rows appear in feed projections; allowed/denied key scope and branch tests pass. At this point live database migration, HTTP pull, and real rollback were Not Run; see the later runtime proof entry. Independent GPT-6 Sol review found OpenAPI scope and revocation-race repairs, applied; no preferred named reviewer acceptance is claimed.
+
+- REQ-INT-DATA-001 runtime proof, 2026-11-10: Started isolated PostgreSQL 18 on 127.0.0.1:55432 with UTF8 cms_auto_proof, applied all 56 migrations and seeded it. Compiled Nest served HTTP. The local proof fetched nonempty customers (1), complaints (2), tasks (1), and appointments (8) in one-row cursor pages without repeated IDs; 12 successful pages produced 12 matching page-read audits. A scoped key got branch and resource 403, then 401 after revocation. Staff-session HTTP create/list/revoke succeeded without returning a listed secret. A forced audit write failure rolled back key creation in a real Prisma transaction. The proof used synthetic local records and no production data. The original localhost:5432 service and Docker engine were unavailable, so isolated port 55432 was used. Independent GPT-6 Sol re-review: Accept With Conditions; preferred named reviewer unavailable. Production verification is recorded in the following entry.
+
+- REQ-INT-DATA-001 production release, 2026-11-10: Commit cb120afa63366ec8088a1cf11f414e7a1e94aa9b reached waleed and production. GitHub workflow 42771205143 completed success, including validation and VPS deployment. Its migration-before-API, container health, and revision gates passed. Public x-cms-deployment header matched cb120af; /api/health returned 200 with databaseConfigured true. All four /api/external-data feed paths returned 401 without a key, as did the staff key-management list without a session. No production key was created and no production customer data was pulled. A keyed production data pull remains operator UAT.
+
+- REQ-INT-DATA-001 AC8 admin workspace build, 2026-11-10: `/admin/api-keys` uses the signed-in website session and CSRF to create/list/revoke through the protected Nest routes. A new secret is kept only in client component memory, shown once, and excluded from later listings. The test action checks every selected resource and returns only a count/hasMore signal, never rows. Scope and branch selections are sent to Nest, where ADMIN plus INTEGRATIONS_MANAGE and stored-key scope remain authoritative. Security self-check: no new workflow state logic or portal exposure; no password, OTP, hash, or provider secret is logged; backend key creation/revocation retains same-transaction audits; allowed administrator and denied permission/navigation cases are covered, with backend phase 1/2/3 RBAC tests unchanged. Passed: shadcn CLI generation, build, typecheck, lint, OpenAPI check, web shell 231/231, API-client 109/109, focused 6/6, accessibility preview 24/24, and authenticated local Playwright EN/AR create/test/revoke with zero serious/critical axe violations in the workspace. Independent GPT-6 Sol re-review: Accept With Conditions, below the preferred named tier. Production UI deployment and production key creation Not Run at this point.
+
+- REQ-INT-DATA-001 AC8 release, 2026-11-10: Commit c962856a073573a38f6a56e3d0b66a1713027fa3 reached waleed and production. GitHub workflow 42778141279 completed success with validation and VPS deployment. Public x-cms-deployment matched c962856, `/api/health` returned 200, unsigned `/admin/api-keys` redirected to sign-in, and `/api/external-data/customers` returned 401 without a key. No production key was issued; issuing one requires an authenticated administrator session in the hub.
+
+- REQ-INT-DATA-001, REQ-RBAC-001 rich export build, 2026-11-10: Complaint pages now include descriptions, creator/current owner, and first accepted employee/time. A separate tickets:read feed includes requester, assignee, description, target department, acceptance, and branch scope from the requesting employee. Both preview at most 100 status/activity events per record, with complete histories via bounded cursor event endpoints. Acceptance is independently selected by earliest event timestamp, including when beyond the preview. Explicit projections omit notes, event details/reasons, attachments, arbitrary custom fields, staff contacts, audit/security data, and credentials. Passed: integrations 52/52, complaints 98/98, internal-tickets 8/8, web shell 231/231, API client 109/109, typecheck, lint, OpenAPI check, build, security check, diff check. Isolated PostgreSQL 18 HTTP proof with synthetic records passed ticket/complaint 200, acceptance beyond preview, event pages 100+2, existing out-of-branch complaint/ticket event 404 without query branch, explicit branch 403, and revoked-key 401. EN/AR Playwright render screenshots were inspected; the Tickets option is visible in both. Security self-check: roles/resource/branch scope derive from stored key, reads make no workflow state changes, successful pages write metadata-only audit events, no secret/content enters audit or frontend key test, and portal exposure rules remain unchanged. Independent GPT-6.1 Sol review: Accept With Conditions after repairs; preferred GPT-5.6 Sol was unavailable. Production keyed data pull and external integration UAT remain operator-only because the issued key is shown only to its administrator.
+
+- REQ-INT-DATA-001 release, 2026-11-10: Commit 2aedef24ac6ee83b3c6b2f202eeec7b415db3358 was pushed to waleed and production. GitHub workflow 42819848903 completed success. Public x-cms-deployment matched 2aedef2; /api/health returned 200 with databaseConfigured true. The new ticket and event routes returned 401 without an API key. A production keyed pull was Not Run because key issuance/copy belongs to the signed-in administrator; the local isolated database/HTTP proof above verifies record shape and auth boundaries.
+
+- UI-DESIGN-001, SR-BOOK-001/002 booking phase 1, 2026-11-10: Every 15-minute row has a fixed-height capacity header and an independent horizontal appointment strip. The shadcn Button stays pinned on the physical left outside the scroll strip and disappears for full, past, or unauthorized slots. Capacity color comes from server status. Browser proof with two branches passed EN/AR available/full cases, visible simultaneous appointments, row alignment, scroll behavior, and pinned add button; noon detail screenshots were inspected. Passed: typecheck, lint, diff check. Independent GPT-6.1 Sol phase review: Accept With Conditions after prior alignment/capacity repairs; final build and accessibility remain for release.
+
+- UI-DESIGN-001, METHOD-API-001, REQ-RBAC-001 booking availability build, 2026-11-11: Protected GET `/service-bookings/next-available` derives up to three future options from active centers, server slot/hour/day limits, and Amman time over 30 days. The sidebar shows loading, empty, error/retry, branch, date/time and effective remaining seats; clicking Book preselects the slot. Suggestions refresh each minute and on window focus. Modal time options come from server availability, including evening slots. Passed: service-bookings API tests 32/32 before the final evening-rule addition, EN/AR browser proof with retry/empty/minute refresh/out-of-range time, typecheck, lint, OpenAPI check. A fresh focused test run after the final addition remains in final proof.
+- UI-DESIGN-001, REQ-AUDIT-001, REQ-INT-DATA-001 periodic mileage build, 2026-11-11: The maintenance type and periodic mileage use the existing shadcn Select. Offered values are 1,000, 5,000, then 10,000 to 150,000 km in 10,000 increments. The selected value is validated and stored as `periodic_mileage_km`; 20,000/40,000 selections retain matching catalog durations. Appointment creation now writes a metadata-only audit in the same transaction and its route requires CSRF. External appointment export includes mileage and scopes both current service center and legacy branch IDs. Passed: focused API and browser proof, Prisma validation, migration SQL sanity, typecheck, lint. EN desktop and AR mobile screenshots were inspected. No production write or migration has run yet.
+- SRS correction: `SR-BOOK-001/002/004` are references in the service-bookings module manifest, not numbered requirements in `docs/CMS_AUTO_SRS.md`; prior evidence treated them as SRS IDs in error. The applicable numbered IDs for this work are `UI-DESIGN-001`, `METHOD-API-001`, `REQ-AUDIT-001`, `REQ-RBAC-001`, and `REQ-INT-DATA-001`. The specific calendar/mileage requests are user requirements. Baseline gap: existing appointment update/status paths still write audit after the update rather than in one transaction; this task did not alter those paths.
+
+- Final local proof, 2026-11-11: Passed service-bookings API 34/34 (allowed evening slot, rejected invalid/inactive type, guarded route, transactional metadata-only create audit, export scope), web 231/231, root 78/78 with coverage, production build, typecheck, lint, Prisma validation, migration SQL sanity, OpenAPI check, security check, EN/AR timeline browser, EN/AR suggestions/maintenance browser, and axe serious/critical scan in the booking dialog. English desktop and Arabic mobile screenshots were inspected. `git diff --check` passed. The independent GPT-6.1 Sol PHASE-REVIEWER first returned Accept With Conditions, then focused re-review returned Accept after inactive-type repair and independently reran API 34/34, browser/axe, and diff check. Preferred named model tier was unavailable. Production migration and HTTP smoke remain for release.
+
+- Booking production release, 2026-11-11: Commit d0e7e8933d1bd6cf44fd4907f560aed0c461eb5c was pushed to waleed and production. GitHub Production Deployment run 42971822189 completed success: validate/test and VPS deploy, including backup, migration-before-API, and health gates. Public `/api/health` returned 200 with databaseConfigured/redisConfigured true and matching `x-cms-deployment`. Public capacity query for center_main on 2026-11-12 returned 200, isOpen true, 40 slots; that query selects the new periodic mileage column through Prisma, providing a deployed migration smoke. Protected `/api/service-bookings/next-available` returned 401 without a staff session. No production appointment was created and no customer data was read in this smoke. Authenticated booking UAT remains operator-only.
+
+- UI-DESIGN-001, METHOD-API-001 booking polish, 2026-11-11: Authenticated live Chrome inspection showed expanded elapsed hours and forced empty-row scrollbars. Periodic Maintenance and mileage labels/Selects now share one responsive row. Elapsed hours collapse by default, show a cancelled count, and reopen by button. Cancelled appointments remain labelled in day/week/month and mark the mini-calendar; server availability still excludes cancelled from capacity. Arabic mobile week/month have one horizontal scroll area centered on the selected date. Passed: EN/AR booking timeline browser proof including status change, capacity 0/3, collapse/reopen, week/month visibility and mobile geometry; EN desktop/AR mobile selector browser proof with no serious/critical axe findings; web 231/231; booking API 34/34; root 78/78 with 89.36% line coverage; security check; typecheck, lint, OpenAPI check, build, diff check. Production release pending. Visual screenshots inspected. Existing appointment update/status audit-after-write transaction gap is preexisting and unchanged; live authenticated status-change UAT remains Needs Human Review. Independent GPT-6.1 Sol review: Accept With Conditions after mobile calendar repair; preferred named reviewer model unavailable.
+
+- Booking polish production release, 2026-11-11: Commit 2ec14c9693d176aac5e0f0e594a83191e7e1dd1c reached waleed and production. Workflow 42976174211 completed success in Validate and Test and Deploy to VPS. Public `/api/health` returned 200 with databaseConfigured/redisConfigured true and matching x-cms-deployment revision. No production booking status was changed during smoke; authenticated cancellation UAT remains Needs Human Review.
+
+- UI-DESIGN-001, METHOD-API-001, REQ-RBAC-001 booking lookup build, 2026-11-11: Existing session-protected appointment list supplies name/phone results across dates, including cancelled status. Search normalizes Arabic numerals and local/international phone formats, orders recent bookings first, caps rendered results at 20, and sets date/branch/day view before opening exact appointment details. Server fetch errors now propagate to localized error/retry instead of a false no-match. No new API route or write path was added. Passed: EN desktop/AR mobile Playwright with name, phone, multiple bookings, cancelled status, navigation, no-match, clear, retry, no serious/critical axe violations; visual screenshots inspected; web 231/231, booking API 34/34, root 78/78 with 89.95% line coverage, typecheck, lint, OpenAPI, security check, build, diff check. Production release pending. Security self-check: booking read authority remains the backend staff session and existing canViewBookings check; no client role input, new state mutation, token logging, or portal exposure; browser test covers result and error states. Independent GPT-6.1 Sol review: Accept With Conditions after load-error and accessible-label repairs; preferred named reviewer unavailable. Signed-in production UAT remains. After closing a past booking detail, staff can expand earlier hours to see its calendar slot.
+
+- Booking lookup production release, 2026-11-11: Commit cad0532293eb8c6f3b5d1da1cbfb1d24d4012076 reached waleed and production. Workflow 43011906177 completed success for Validate and Test and Deploy to VPS. Public `/api/health` returned 200 with databaseConfigured/redisConfigured true and matching x-cms-deployment revision. No production customer records were searched during public smoke; signed-in lookup UAT remains Needs Human Review.
+
+- REQ-ADMIN-001, REQ-PORTAL-001, METHOD-AUDIT-001, METHOD-API-001 portal intake settings slice, 2026-11-11: Added explicit versioned branch/category/phone defaults and soft-preserved selected team membership. Admin GET/PUT enforces session role and CSRF; targets are validated server-side, conflicts reject stale versions, and settings/member changes write a CONFIG audit in the same transaction. Portal manual triage now uses configured defaults. Passed: Prisma validate/generate, typecheck, lint, portal API 14/14, focused settings tests 2/2, OpenAPI check, migration sanity. Not Run: full suite, visual/accessibility, production migration. Security self-check: no public membership endpoint, no client-derived role authority, no SMS credential exposure. Remaining work is recorded in `.forge/next.md` and `.forge/state.md`.
+
+- REQ-PORTAL-001, PORTAL-SEC-001, UI-DESIGN-001 customer form slice, 2026-11-11: Public form now asks for customer name/phone, vehicle make/model, optional VIN/odometer/files, editable default incident date, and description. Public parser discards client branch/category/department/severity and forces backend defaults; customer-supplied Admin and DMS identifiers remain excluded. Passed: portal API 15/15 including missing vehicle fields and negative odometer, customer portal submit smoke, visual proof 96 route previews, accessibility proof 24 route previews, lint, typecheck. The first accessibility run failed due to a stale expected options message; fixture was updated and rerun passed. Not Run: actual screenshot inspection, full suite, production. Security self-check: public routing fields are ignored by DTO, role/branch remain backend-owned, portal response remains reference-only, and no new state transition or provider secret was added. Form refinement and later workflow slices remain; no push occurred.
+
+- REQ-INT-DATA-001, REQ-PORTAL-001, PORTAL-SEC-001 external customer API slice, 2026-11-11: Added opt-in `portal-complaints:read` resource to Admin API-key UI and a read-only `GET /external-data/portal-complaints` endpoint. Customer contact requires both `portal-complaints:read` and `customers:read`; branch scope comes only from the stored key. Creation-time `CUSTOMER_PORTAL` submission history selects records, excluding staff complaints with later customer follow-ups. Explicit projection includes reference, status, customer name/phone, submitted description, vehicle make/model/VIN, odometer and dates; omitted staff, DMS, comments, attachments, credentials and audit data. Vehicle make/model snapshots preserve no-VIN submissions. Successful reads use the existing metadata-only audit and bounded cursor paging. Passed: integrations API 54/54, portal API 15/15, typecheck, lint, OpenAPI check, migration schema/SQL sanity, security check, diff check. Not Run: live PostgreSQL migration, keyed HTTP/browser pull, production deployment, full suite. Security self-check: the integration key guard and service both enforce resource/customer scopes, read-only GET and branch authorization; no customer information enters audit metadata or the Admin key-test result, and the public portal gets no new read access. SMS delivery remains deferred. Progress commit `2307f68` was pushed to the feature branch; production release is pending the QR intake redirect workflow and Admin settings UI.
+
+- REQ-PORTAL-001, REQ-WORKFLOW-002, REQ-NOTIFY-001/002, REQ-ADMIN-001, REQ-INT-DATA-001, PORTAL-SEC-001, WORKFLOW-MATRIX-001, UI-DESIGN-001 final non-SMS workflow, 2026-11-12: completed generated portal-intake module, versioned Admin settings, branch-compatible active team selection, canonical QR copy/SVG download, hub and per-user visibility controls, paginated scoped queue/detail, assignment-backed row-locked claims/releases and versioned corrections/redirect. Assignment release preserves targets/history through released_at. Corrections relink resolved/new customer records and preserve entered name/vehicle snapshots without rewriting shared records. Receiving department detail retains snapshots. Legacy routes reject pending intake bypass. Atomic redirect writes SUBMITTED -> MANAGER_REVIEW -> BRANCH_REVIEW or IN_PROGRESS history, audits and current assignment; side effects follow commit. Team notifications use complaint/member idempotency keys. Customer export requires portal + customer scopes. SMS deferred.
+  Passed: production build, typecheck, lint, OpenAPI, portal API 24/24, workflow 98/98, assignments 7/7, integrations 54/54, notifications 48/48, settings/controller 2/2, web 231/231, root 78/78 with 89.95% line coverage, security check, migration sanity, actual isolated PostgreSQL 60 migrations and four intake/release indexes including partial active-member uniqueness. Live compiled Nest HTTP proof passed settings 200/409 concurrency, allowed/denied RBAC, private defaults, submit/reference, two team notifications and no SMS, one successful simultaneous claim plus 409, stale/unclaimed edit/release denials, correction, department/owner redirect, assignment/history/audit, scoped keyed export + key revocation, and real PostgreSQL rollback of complaint/customer/history after forced audit failure.
+  Live development-browser proof passed Admin save, QR SVG download/decoding to canonical production /portal, submit network-error value preservation and reference success, queue/detail EN/AR at five requested widths with no serious/critical axe issues, claim/save, claimed-by-other read-only and redirect. Separate simulated-server-action browser proof passed conflict preserved edits, disabled stale writes and reload-latest in EN/AR at 390/1440. Inspected Arabic phone detail and related screenshots. Visual previews 96, accessibility previews 24, performance previews 5 passed. A simultaneous root/visual run collided on generated proof files (ERR_FILE_NOT_FOUND); serial visual rerun passed. Browser tests found and repaired missing submit type and two hover/text contrast defects.
+  Security self-check: membership/role/branch derives from server session and stored config; mutation CSRF enforced; claims serialize via complaint row lock, expected version checked, assignment history/audit share transaction; redirect history/audit/assignment share transaction; no contact/description text or credential material enters new audit metadata; public internal vehicle IDs discarded, shared vehicles preserved, public options exclude routing/membership; customer contact export requires both explicit scopes. Independent GPT-6.1 Sol reviewer reran focused suites/typecheck/OpenAPI and returned Accept With Conditions with no remaining blocker; preferred named reviewer unavailable. Production deployment proof remains for release. Automatic approval review rejected local production-mode web server launch ('blocked by policy', no further reason); no production-server browser proof is claimed.
+
+- Non-SMS QR intake production release, 2026-11-12: commit bcb9be024dc86cf2d6dc5d7cb6a870d8085327f6 pushed to feature/waleed/production. GitHub run 43171918909 completed success in Validate and Test and Deploy to VPS. Live health returned 200 with databaseConfigured/redisConfigured true and matching deployment revision. Public options returned safe +962/date/required vehicle rules with empty routing catalogs; /portal rendered make/model without routing inputs. Admin/redirect pages redirected unsigned visitors, and settings/queue/customer-export APIs returned 401. Live production public-browser EN/AR at 390/1440 passed geometry and axe; Arabic screenshot inspected. No production complaint or customer-data pull was performed. Final screenshot review found old optional vehicle-section text; localized copy corrected so make/model section is required and only VIN/odometer labelled optional.
+
+- REQ-PORTAL-001/REQ-WORKFLOW-002 setup edge repair, 2026-11-12: public defaults now require only an active configured branch/category and leave departmentId null until claimed staff redirect, so categories without a department do not block valid public intake. Redirect validation still requires an active authorized department. Updated portal regression to prove unclassified intake and browser proof to explicitly choose destination. Passed settings/controller 3/3, portal 24/24, typecheck, lint, diff check. Independent GPT-6.1 Sol delta review: Accept; no blocker.
+
+- Final non-SMS release, 2026-11-12: code 6bd1e74f1494b92b4b1a3e3b7f877a8794b2a359 reached feature/waleed/production; run 43173957066 completed success in Validate and Test and Deploy to VPS. Preceding wording release e84e8d7 also passed run 43173563871. Final read-only production smoke matched revision on all nine checks: health 200/database+redis configured, safe portal options 200 with required vehicle rules and acknowledgement DISABLED, EN/AR portal 200, Admin settings and redirect pages 307 to sign-in, protected settings/queue/customer-export APIs 401. English portal contains required vehicle-details section and optional VIN wording. No production complaint/customer data mutation or keyed customer-data read was performed. Authenticated staff workflow UAT remains operator-only; isolated actual database/API and development-browser proof covers that journey. Final web suite rerun passed 231/231 after wording correction. Operator must choose real defaults/team in Admin before distributing QR. SMS remains deferred; no live-provider claim. All implementation work in the authorized non-SMS scope is complete.
+
+- QR form fields and booking catalog, 2026-11-12: REQ-PORTAL-001, REQ-WORKFLOW-002, REQ-ADMIN-001, REQ-INT-DATA-001, PORTAL-SEC-001, WORKFLOW-MATRIX-001, UI-DESIGN-001. Versioned Admin field settings allow every built-in field to be optional, VIN required by default, and bilingual added fields with select choices. Public, intake, receiving detail, and safe external export preserve current custom/customer data without exposing original answers or shared-customer internals. Public and normal complaint creation use active booking make/model options; backend revalidates on submission and draft promotion. Passed: production build, typecheck, lint, OpenAPI, security, portal 29/29, workflow 100/100, web API client 110/110, shell 231/231, localization 13/13, root 78/78 with 89.36% line coverage, migration sanity and isolated PostgreSQL 61 migrations, real HTTP/database settings/submission/claim/correction/redirect/rollback and custom-answer clearing/department display, browser Admin add/save plus 14 EN/AR viewport/axe checks, visual 96 previews, performance 5 previews. Browser screenshots inspected. Independent final reviewer: Accept, no remaining release blocker. An earlier root test failed because it ran concurrently with visual proof and both wrote the same screenshot directory; isolated rerun passed. SMS intentionally out of scope. Production release proof follows.
+
+- QR form fields production release, 2026-11-12: code e23804d4847035df109e2605a85c544f974a70d0 pushed to `waleed` and `production`; GitHub run 43222510675 completed success in both Validate and Test and Deploy to VPS. Live /api/health returned 200 and matched the revision with database/Redis configured. Public options returned field definitions with VIN required, 127 active booking car entries, and no configured custom fields yet; /portal rendered EN/AR. Read-only production Playwright passed EN/AR at 390/1440 with active booking choice, no overflow, and no serious/critical axe findings. Unsigned Admin field page redirected and the Admin fields API returned 401. No production complaint/customer mutation or keyed data export was made. SMS remains deferred.
+
+- Redirected portal subject and vehicle repair, 2026-11-12: REQ-PORTAL-001, REQ-WORKFLOW-002, PORTAL-SEC-001, UI-DESIGN-001. User screenshots of CMS-2026-KHALDA-000004 showed car text in the subject and a missing submitted vehicle in the receiving card. The API writes customer name as the subject for new portal submissions and intake redirects. Two append-only migrations repair historical redirected portal subjects: the first covers existing make/model snapshots; the second recovers both absent snapshots from a unique booking catalog match. Both require null creator, portal SUBMIT history, redirected status, nonblank name, and exact generated car subject. They write metadata-only audits in the same SQL transaction. The staff response mapper now retains submittedVehicle and current portalAnswers; the receiving card displays submitted car data with its verification reason. Phone header/layout, definition-list semantics, and active mobile navigation contrast were repaired.
+- Verification Passed: portal API 29/29, web API client 112/112, shell 232/232, root 78/78 with 89.36% line coverage, production build, typecheck, lint, OpenAPI, security, migration sanity, PostgreSQL indexes. Applied all 63 migrations to isolated PostgreSQL; 13 prior synthetic portal rows received audited name subjects, one simulated legacy row recovered make/model and name, no generated subject remained among eligible snapshot rows, and audit metadata contained no customer text or phone. Local real API plus browser showed recovered subject and vehicle at 390/1440 in EN/AR with no serious/critical axe findings; phone/desktop screenshots inspected. The public production booking catalog has exactly one BYD / BYD Yuan Plus EV CCC match. Independent GPT-6.1 Sol reviewer accepted the repair with no blocker; preferred Opus 4.8 Max / GPT-5.5 Extra High reviewer was unavailable. Reviewer did not independently rerun the database/browser proofs. Security self-check: public data remains protected by existing portal verification; staff detail uses existing session/branch authority; no new route or permission was added; no workflow status changed in the backfill; redirect corrections retain same-transaction audit/status history and post-commit notifications; no credentials, PII, or complaint text enter new audit metadata. Production mutation and authenticated direct read of the named complaint have not been performed by the builder; release migration and read-only smoke remain.
+
+- QR destination and public navigation, 2026-11-14: REQ-PORTAL-001, REQ-WORKFLOW-002, REQ-ADMIN-001, PORTAL-SEC-001, WORKFLOW-MATRIX-001, UI-DESIGN-001. The QR form and success state now omit Track/Survey entry points; existing verified tracking and survey routes remain in the workflow. Admin can set a versioned suggested destination branch/department and see each eligible team member's department. The intake editor preselects the suggestion and explains Save versus Redirect. Save retains source-branch queue scope; final redirect to an active cross-branch destination uses a dedicated assignment method inside the same transaction. Passed: portal API 30/30, assignment API 8/8, settings 3/3, shell 232/232, customer portal submit E2E, typecheck, lint, OpenAPI, security, production build, migration sanity, fresh 64-migration isolated PostgreSQL apply and index check, visual 96 previews, accessibility 24 previews, local QR route EN/AR at 390/1440 and settings/editor previews EN/AR at 390/1440, zero serious/critical axe findings. Phone and desktop screenshots inspected. Security self-check: server session role, permission, configured membership and source branch scope guard intake access; own active claim and expected version guard correction/redirect; active destination catalog validates cross-branch targets; correction, workflow history, assignment history and PII-free audit commit together; notifications enqueue after commit; public route still omits team/destination and never exposes staff PII or audit/notes; no token, OTP, provider credential or message content is logged by these changes. SMS remains deferred. Final independent review and production release pending.
+- Follow-up proof, 2026-11-14: Reviewer GPT-6.1 Sol found and then accepted correction of the missing suggestedDestination OpenAPI schema and cross-branch route description; preferred policy reviewer model unavailable. Fresh isolated PostgreSQL applied all 64 migrations. A real local API/database run passed Admin version conflict and RBAC, private options, customer submission, deduplicated team notifications, claim race, stale/unclaimed correction denial, same-branch and cross-branch transfer to an active owner, assignment/history/audit and rollback on forced audit failure. Authenticated Admin settings and claimed editor were exercised in EN/AR at 390/1440; the initial selected-value gap in Admin selects was fixed with FormSelect and accessible labels. Browser screenshots were inspected; selected destination branch/department/category rendered, no horizontal overflow or serious/critical axe findings. Final root tests 78/78, web perf 5 previews, visual 96 previews and accessibility 24 previews passed. No production customer data was modified for proof. Push/deploy still pending at this entry.
+- QR destination production release, 2026-11-14: Code commit 1714138ce612a6cdd595a8be9f1134eed57ec68f pushed to `waleed` and `production`. GitHub run 43566832522 completed success in Validate and Test and Deploy to VPS. Live `/api/health` returned 200 with database/Redis configured and the matching x-cms-deployment revision. `/api/portal/options` and `/portal?locale=en|ar` returned 200; unauthenticated Admin settings API returned 401. Read-only production Playwright passed EN/AR at 390/1440: only Submit Complaint in QR navigation, VIN field present, no horizontal overflow, zero serious/critical axe findings; screenshots inspected. No production complaint/customer data was changed by this smoke. Operator must choose real Admin team and destination settings; authenticated production staff UAT remains Needs Human Review. SMS remains deferred.
+- Service booking comparison and vehicle picker repair, 2026-11-14: SR-BOOK-001, SR-BOOK-003, SR-BOOK-004, UI-DESIGN-001. Replaced the `ALL`/single-center sentinel with a non-empty checkbox selection so any real service-center subset renders side-by-side; selection now consistently drives day/week/month filtering, capacity, next-available queries, new-booking defaults, and booking-search navigation. Changing vehicle brand defers clearing the old model until the Radix selection lifecycle completes, preventing the appointment dialog from dismissing; searched model selection remains in the dialog. Passed: booking brand/model, timeline, suggestions, and booking-search browser proofs in EN desktop/AR mobile; selector interaction and scoped Axe proof with no serious/critical findings; shell 232/232; typecheck; lint; diff check. English desktop, Arabic mobile timeline, and Arabic nested-dialog screenshots inspected. Failed then corrected: Axe initially required an explicit Playwright context, then exposed pre-existing full-timeline contrast findings; the harness now checks the changed fieldset and includes a document title. A later label-click proof used an ambiguous text locator, failed strict mode, then passed with the exact fieldset label locator. Failed: nonexistent `test:web -- service-booking` alias; Passed replacement: `test:web -- shell`. No backend authority, booking rule, branch record, appointment state, or production data changed. `tmp/` and `uploads/` preserved.
+- Service-center booking lanes, 2026-11-14: REQ-BOOK-LANE-001, UI-DESIGN-001, METHOD-AUDIT-001, REQ-RBAC-001. Added a real service-center-owned lane model instead of fake branches, required appointment lane identity, and supplied a migration that creates one General lane per existing center before backfilling every appointment. The API validates active lane membership and enforces independent daily/hourly/15-minute capacity on create, reschedule, availability, and next-available suggestions. Admin can configure bilingual name, code, display order, active state, and capacity with optimistic concurrency. Day view renders active lanes as adjacent columns beneath their service center and uses one aligned horizontal scroll surface on mobile. New booking/reschedule and suggestions preserve the lane. OpenAPI documents the Admin lane contract and lane-aware suggestions.
+  Passed: Prisma generate/validate and migration SQL sanity; service-bookings API 40/40; shell 232/232; typecheck; lint; OpenAPI check; `git diff --check`; EN/AR timeline browser including Notes 9/hour beside Other services 5/hour, cancellation/capacity, and mobile scrolling; EN desktop/AR mobile Admin add-lane proof; vehicle brand/model and booking-search browser regressions. Desktop/mobile timeline and Admin screenshots inspected. Initial Prisma validation failed only because `DATABASE_URL` was absent, then passed with a validation-only local URL. Browser harnesses first exposed a brittle visible-text assertion, missing compile-time API base, and deferred brand-clear timing; each harness/interaction was corrected and rerun passed.
+  Security self-check: lane write authority comes from the server session with SessionAuth + Admin RBAC + CSRF; non-Admin denial is tested and RbacGuard records the security denial. Successful lane configuration and its metadata-only CONFIG audit share one transaction; reschedule and its workflow audit now also share one transaction, while SMS synchronization remains post-commit. Audit metadata contains lane IDs/codes/capacities only and no customer content, passwords, OTPs, tokens, hashes, secrets, or provider credentials. No portal route or response changed, so portal privacy remains intact. No commit, push, production migration, or production data mutation occurred; `tmp/` and `uploads/` were preserved.
+- Booking lanes repository release, 2026-11-14: implementation commit `d9338cbe2d808f8a11ba962c183ddff39c171159` was pushed to `codex/system-data-read-api`, then fast-forward merged and pushed to `waleed` and `production` without conflicts or history rewrites. All three remote refs matched the commit after fetch. `tmp/` and `uploads/` remained untracked and untouched. GitHub CLI lacked authentication, so CI/deployment completion, production migration application, and authenticated production booking UAT are not claimed at this entry.
+- Model-first vehicle search, 2026-11-14: UI-DESIGN-001. Booking staff can search every active vehicle model before choosing a make. The global result label includes make plus localized model name to distinguish duplicate model names; selecting the result automatically fills the make and retains the selected model. The existing make-first flow and the repaired brand-change dialog lifecycle remain intact. Search matches make, English model, or Arabic model, and the localized helper explains automatic make selection.
+  Passed: focused Playwright proof in English desktop and Arabic mobile for enabled model-first search, result filtering, automatic make population, preserved make-first behavior, and nested appointment-dialog stability; scoped Axe scan found no serious/critical violations; English and Arabic screenshots inspected; shell 232/232; typecheck; lint; `git diff --check`. The first Axe run failed because it lacked an explicit Playwright browser context; the corrected harness passed. No API, database, server authority, booking record, or production data changed. The redesign skill guided a targeted interaction improvement using the existing component system and visual language rather than a broader rewrite. No commit or push was made; `tmp/` and `uploads/` were preserved.
+- Model-first vehicle search repository release, 2026-11-14: implementation commit `efabfa4` was pushed to `codex/system-data-read-api` and fast-forward merged/pushed to `waleed` and `production` without conflicts or history rewrites. Release-state documentation followed so all three remote refs could remain identical. No production booking or customer data was changed; `tmp/` and `uploads/` remained untracked and untouched. CI/deployment completion and authenticated production booking UAT are not claimed by this repository merge.
+- Unified searchable model dropdown, 2026-11-14: UI-DESIGN-001. Replaced the standalone model search and select with a single shadcn Button and Popover. The popover focuses its search input above filtered options, allows model-first selection with automatic make population, preserves make-first filtering, and shows an empty result inline. Shared PopoverContent accepts an inline rendering option so choices inside the appointment dialog remain above its overlay. Passed focused EN desktop/AR mobile Playwright including nested dialog and scoped Axe with no serious/critical findings; screenshots inspected; typecheck, lint, diff check. Initial browser run exposed dialog overlay pointer interception; inline rendering repaired it. Initial typecheck exposed an invalid event target access; input ref repaired it. No API, database, booking authority, or production data changed. Repository merge was requested; `tmp/` and `uploads/` preserved.
+- Booking form field alignment, 2026-11-14: UI-DESIGN-001. Make and searchable model now occupy the same desktop row, followed by VIN and Maintenance Type together; mobile stacks the fields. Periodic mileage remains below Maintenance Type. The design skill directed a focused grid and alignment change within the existing tokens and components. Passed EN desktop/AR mobile booking suggestions browser proof, including periodic mileage and scoped Axe with no serious/critical findings; screenshots inspected; typecheck, lint, diff check. First browser run failed because its suggestion fixture omitted the booking lane required by the previously added lane behavior; fixture was corrected and rerun passed. No API, database, booking authority, or production data changed. Repository merge requested; `tmp/` and `uploads/` preserved.
+- Booking detail edit and lane colors, 2026-11-15: UI-DESIGN-001, REQ-RBAC-001, REQ-AUDIT-001. Admin lane configuration validates one of six semantic palette colors, persists it with a default blue migration, and includes it in same-transaction CONFIG audit metadata. Admin sees localized color choices and a swatch; day timeline headers show the selected color without replacing appointment status colors. Existing Admin-managed `canRescheduleBookings` is the detail-edit permission: backend checks it for name, phone, VIN, car model, maintenance type/mileage, and notes changes, validates active catalog entries, recalculates duration/end time, and uses `updateAppointmentWithAudits` to commit the update and PII-free field-name/type-ID audit together. Both PATCH aliases now require session and CSRF. Reminder synchronization follows commit. No portal route or response changed; no credential or customer content enters audit metadata.
+  Passed: Prisma schema validation and client generation, booking API 43/43 including Admin allowed/non-Admin denied/conflict/color validation and edit allowed/denied/CSRF/audit/duration proof, OpenAPI generation/check, typecheck, lint, web 232/232, EN/AR Playwright for detail edit and Admin color plus scoped Axe no serious/critical findings, EN/AR timeline Playwright for distinct lane header colors, and screenshot inspection. Initial browser harness imports and option locator were corrected; an existing Admin center select lacking an accessible name was repaired. Migration SQL adds one non-null text column with default `blue`; live PostgreSQL migration Not Run. Production deployment and authenticated staff UAT Not Run. The work was split conceptually into backend, Admin/timeline, and detail-edit slices but spans more files than the usual 1–5 file target because it crosses the API, persistence, contract, and two screens. No commit or push; `tmp/` and `uploads/` preserved.
+- Permission choice confirmed by the user, 2026-11-15: staff with the existing booking reschedule access may edit maintenance type and other booking details. The implemented `canRescheduleBookings` gate matches this choice; no separate permission is needed.
+- Booking edit and lane color repository release, 2026-11-15: implementation commit `3d69f88` was pushed to `codex/system-data-read-api` and fast-forward merged/pushed to `waleed` and `production` without conflicts or history rewrites. Live migration, CI/deployment result, and authenticated production booking UAT remain unverified at this entry. No manual production data change was made; `tmp/` and `uploads/` remained untouched.
+- Booking card lane-color repair, 2026-11-15: UI-DESIGN-001. The Admin lane color previously styled only the timeline header. Day-view appointment cards now receive the same validated palette color as fill, border, and leading edge; a separate status dot/accessibility label preserves state cues, while cancelled/no-show surfaces retain their status treatment and lane edge. The redesign skill guided a focused existing-stack palette/card adjustment. Passed EN/AR desktop/mobile timeline browser assertions for different amber/green lane card fills and cancelled stripe, existing capacity/cancellation flow, scoped Axe with no serious/critical findings, screenshot inspection, typecheck, lint, diff check. No API, database, authorization, booking mutation, or production data change. Implementation commit `42f7eb2` pushed and fast-forward merged to `waleed` and `production`; deployment and live staff UAT Not Verified. `tmp/` and `uploads/` preserved.
+- Delegated QR settings access, 2026-11-15: REQ-RBAC-001, REQ-ADMIN-001, UI-DESIGN-001. Root cause: QR section visibility, both pages, and API required `ADMIN` even when the Admin Hub user rules saved `admin:portal-intake`. The QR controller now has a focused session-backed guard: Admin or a user of any role with `viewMode=CUSTOM` and both `admin` and `admin:portal-intake` in server-resolved `allowedNavKeys`. The same condition controls the Admin tile and both pages. Preset modes exclude the QR grant; an explicit checkbox or Select All sets Custom mode. API denial returns 403 and writes a SECURITY audit. `USERS_MANAGE` and CSRF still protect assignment of user navigation rules; QR writes retain CSRF, version checks, and existing same-transaction CONFIG audit. OpenAPI 403 descriptions updated. No client-supplied role or branch scope is trusted, no audit secrets or customer content are added, no public portal response changes. The source change crosses API, Web, and canonical contract files; the test and browser fixture files document the separate authority/UI proofs. Passed focused guard allowed/denied and CSRF metadata tests included in Portal 32/32; API RBAC 2/2 and Admin 43/43; web shell 233/233; security check; typecheck; lint; OpenAPI check; EN desktop/AR mobile Playwright grant form and scoped Axe no serious/critical findings; screenshots inspected; diff check. Initial browser locator and context issues and one existing selected-preset contrast failure were repaired before passing reruns. Implementation commit `e5c831e` was pushed and fast-forward merged into `waleed` and `production`; live delegated-user UAT and deployment Not Verified. `tmp/`, `uploads/`, and prior `outputs/` workbook preserved.
+- One-time Amman Notes import, 2026-11-15: REQ-BOOK-LANE-001, REQ-RBAC-001, UI-DESIGN-001. User confirmed 378 source bookings; 359 rows are unflagged, 19 need human review, and one stray character is excluded. Live read-only API verifies Amman center, active Notes maintenance type, active Notes lane (70/day, 9/hour, 3/slot) and 4 existing Notes appointments in the date range. The user approved selecting representative catalog models; exact source car text and stable source keys remain in notes. Live catalog lookup maps 346 of the 359 unflagged rows; 13 unmatched rows are in a local CSV. New Admin Booking Settings tab accepts only the prepared 359-row JSON, preflights existing bookings, skips source-key and same-hour phone matches, plans within lane limits, and calls the existing authenticated appointment API one at a time. API retains server-side booking permission, CSRF, date/model/capacity validation, and same-transaction WORKFLOW audit; no new write authority or client role/branch scope. The UI stops on the first error and can resume using the source marker. Customer data files remain untracked in `outputs/`; no sensitive values added to Git or audit metadata. Passed 3 focused parser/planner/duplicate tests, web shell 236/236, lint, web typecheck, OpenAPI and security checks, EN desktop/AR mobile Playwright preview and scoped Axe with no serious/critical findings, and screenshot inspection. The initial browser fixture needed the React import; rerun passed. Deployment and live appointment creation Not Run at this entry.
+- Import security self-check: Existing `service-bookings/appointments` route requires a server session and CSRF; `ServiceBookingsService.createAppointment` checks `canCreateBookings` using the server principal and validates the active center, lane, model, date, and capacity. `ServiceBookingsRepository.createAppointment` writes a WORKFLOW audit in the same Prisma transaction as each appointment; SMS synchronization follows the commit. No password, OTP, token, hash, provider secret, or customer note is included in audit metadata. The import tab is staff-only and introduces no portal route or response. Passed `node tools/api-test.mjs service-bookings` 43/43, including allowed create, denied capacity/model/closed cases, session/CSRF route metadata, and audited lane allowed/denied cases. Full live appointment creation remains Not Run pending deployment.
+- Amman Notes live retry, 2026-11-16: REQ-BOOK-LANE-001, REQ-RBAC-001, UI-DESIGN-001. First production POST failed because the browser API helper omitted `x-csrf-token`; authenticated read confirmed zero source-marked appointments. Repaired browser CSRF, refreshed the active catalog on file load, mapped newly added models (359/359 clear rows), and placed mileage and complaints under Notes / Customer Requests while retaining original text for fidelity. Passed: focused tests 4/4, web shell 237/237, web TypeScript, lint, OpenAPI, security check, booking API 43/43, EN desktop/AR mobile browser preview with scoped Axe no serious/critical issues. Standard pnpm wrapper failed on ignored dependency builds; underlying commands passed. Security self-check: existing API reads role and branch scope from the session; CSRF is required; create and audit are transactional; no credentials or customer details enter audit metadata; no portal route was added; allowed and denied booking cases passed. Production retry pending.
+- Production import result, 2026-11-16: CI validation and VPS deployment passed for `03f67b3`; live deployment header matched that SHA. Authenticated Admin Hub preflight showed 356 ready, 0 imported, 3 same-hour phone possible duplicates; 359/359 clear rows mapped to active models. Create reported 356 completed. A fresh file preflight then showed 0 ready, 356 already imported, 3 possible duplicates. Direct authenticated appointment response confirmed the Notes maintenance type, 15-minute slot, stable source marker, and mileage/complaints under Notes / Customer Requests. The separate 19 Review-tab entries were examined against the active catalog; exact E7/MNV remain absent, generic E30 has only E30X, and generic JAC/REEV remain ambiguous. Other rows have unclear phones, conflicting 9 AM versus 13:00 text, or possible repeats. They remain Needs Human Review; no values were invented and no extra bookings were created for them. 20 November remains empty.
+- Amman Notes notes-only correction, 2026-11-16: REQ-BOOK-LANE-001, REQ-RBAC-001, UI-DESIGN-001. User clarified that Notes / Customer Requests must contain exactly the original sheet booking text, without source marker or duplicated metadata. Future imports now use `row.originalText`. Existing imports are selected for cleanup only when the source key, Notes lane, date, name, phone, and `Original source:` text all match; appointment PATCH changes only notes. Exact-text plus customer/date matching preserves duplicate prevention after removal of source markers. Passed: focused tests 5/5 including nonmatching booking protection, web shell 238/238, web TypeScript, lint, OpenAPI, security check, booking API 43/43, EN/AR browser preview with scoped Axe. Security self-check: PATCH requires server session and CSRF, `canRescheduleBookings` from server rules, and same-transaction details audit; no portal route or secrets added. Live cleanup Not Run pending deployment.
+- Live notes cleanup, 2026-11-16: CI and VPS deployment succeeded for `a3d827f`; live deployment header matched. In authenticated Admin Hub, the reviewed 359-row file preflight showed 356 imported and 3 possible duplicates. The notes-only action ran 356 audited appointment PATCH operations, displayed `Notes cleaned: 356` and the completion message, and left the cleanup action disabled. No creation action ran. An independent post-run server reread was attempted but the native file dialog could not be reliably completed, so persisted reread is Not Run; the UI's per-request successful PATCH count is the observed live result.
+- Live readback, 2026-11-16: The authenticated `GET /service-bookings/appointments` response for 19 November was read after the 356 successful PATCHes. The user's Khadija example has only its exact original source text in `notes`; neither `Amman Notes source:` nor `Notes / Customer Requests:` appears in that day's response. This is an independent persisted sample, while the UI's 356 successful PATCH responses are the full-batch count.
+- REQ-BOOK-LANE-001, REQ-RBAC-001, UI-DESIGN-001 periodic import preparation, 2026-11-16: Read every filled booking cell in workbook sheet `الصيانات  الدورية`. Identified 64 bookings, 62 with kilometres and two six-month services without a mileage; the latter are held in an ignored local review file. The 62-row private JSON retains each original source entry and source mileage. Admin's periodic import targets active Amman General, maps model families against the live catalog, selects the closest offered mileage, checks existing bookings and capacity, and saves original text in Notes. Passed: focused tests 6/6, web suite, typecheck, lint, booking API 43/43, OpenAPI check, security check, EN/AR timeline browser proof. Authenticated live read confirmed General capacity 150/day, 7/hour, 2/slot and all 14 model mappings. Security self-check: the existing appointment API enforces session role, branch and lane scope, CSRF, capacity, and same-transaction audit; no customer data or credentials enter Git or audit metadata; no customer portal route changes. Production import and persisted readback Not Run pending deployment.
+- REQ-RBAC-001, RBAC-MATRIX-001, UI-DESIGN-001, METHOD-AUDIT-001 custom role navigation, 2026-11-16: Added role permission codes for one view preset and individual page visibility, with no migration grants to built-in roles. Custom role defaults flow into live session claims only when personal navigation is unset; built-in role claims are unchanged. Role service rejects conflicting views, pages without Custom view, and built-in role navigation edits. Existing versioned role transaction, CONFIG audit, `ROLES_MANAGE`, and CSRF are preserved. Passed: auth API 41/41, admin API 45/45, RBAC 2/2, web 241/241, `test:e2e -- permissions` EN desktop/AR mobile with no serious/critical Axe findings, Prisma validation, migration SQL sanity, lint, typecheck, OpenAPI, security check, and visual screenshot inspection. Security self-check: role and branch scope come from server session; allowed and denied role edits are tested; mutation and audit remain atomic; no credentials enter audit or response; portal exposure unchanged. Production migration and live UAT Not Run pending push.
+- Custom role navigation release, 2026-11-16: Commit `57f7621` was pushed to the feature, `waleed`, and `production` branches. GitHub CI validation and VPS deployment both completed successfully in run 43834367242. The live deployment header independently matched `57f7621`. A live sample role was not created; role creation and browser behavior were verified locally.
+
+- REQ-ADMIN-001, REQ-RBAC-001, METHOD-AUDIT-001 new user ticket default, 2026-11-16: Admin-created staff users now receive a persisted canSendWithoutManagerApproval=true rule in the same transaction as user creation and CONFIG audit. The ticket service already uses that rule for cross-department approval bypass; Admin Hub can still change it. No existing user rules or no-rule fallback change. Passed: admin API 46/46, internal tickets API 8/8, lint, typecheck, OpenAPI. Security check passed. Security self-check: admin user creation still requires existing USERS_MANAGE and CSRF guard; rule and audit write atomically; ticket create remains server-authorized by session role, permission, department, and route guard; no secrets enter audit. Live new-user creation Not Run.
+
+- New user ticket default release, 2026-11-16: Commit 8091e15 reached feature, waleed, and production atomically. GitHub run 43838098321 completed success in Validate and Test and Deploy to VPS. The deploy job completed its public revision and health checks. Live creation of a new staff user remains Not Run.
+
+- SR-BOOK-004, REQ-BOOK-LANE-001, REQ-RBAC-001, UI-DESIGN-001, METHOD-AUDIT-001 maintenance types, 2026-11-16: New booking uses only active catalog types, shows each periodic subtype, requires mileage for all three, and preserves the subtype in snapshots and display. Historical appointments and inactive catalog rows are not rewritten; unchanged archived types are omitted from unrelated edits. New empty catalogs seed the five user-requested types. Passed: booking API 45/45, web shell 243/243, EN desktop/AR mobile booking edit browser, no serious/critical Axe findings, lint, typecheck, OpenAPI. Security check passed. Security self-check: existing booking create/update session, branch/lane scope, capacity and audit paths remain; inactive type submissions are rejected by API; no customer data is added to logs. Live catalog/deactivation verification Not Run.
+
+- Maintenance types release, 2026-11-16: Commit `3b93b09` reached feature, `waleed`, and `production`. GitHub run 43868804967 finished Validate and Test and Deploy to VPS successfully. Live signed-in catalog verification remains Not Run.
+- REQ-RBAC-001, REQ-ADMIN-001, METHOD-AUDIT-001, UI-DESIGN-001 assignable role capabilities, 2026-11-16: Replaced CR manager/officer role-name authority in complaint workflow and intake, branch complaint creation, task oversight, deal handoffs, case management, cross-branch assignment, search, complete record exports, and related staff controls. A new permission catalog and migration preserve existing built-in access while letting Admin assign the same grants to custom roles; the migration audits each seeded role grant. Role editor groups permissions and gives English/Arabic explanations. Identity-only role defaults (built-in navigation, reserved role codes, SLA recipient, and display labels) remain. Passed: auth 41/41, admin 46/46, RBAC 2/2, portal 32/32, internal tickets 8/8, search 5/5, reports 46/46, tasks 46/46, deals 9/9, cases 29/29, assignments 9/9, complaints 101/101, web 243/243, EN/AR permission browser proof with no serious/critical Axe issues, lint, typecheck, OpenAPI, security check. Tests include custom-role allowed and built-in-role denied cases for complaint workflow, task/deal/case management, assignment, and export scope. Security self-check: roles and branch scope come from server sessions, workflow requires assigned permission even for a built-in role, confidential case/task rules remain in the API, mutations keep transactional history/audit, and no credential or customer content is newly logged. Local PostgreSQL migration and live signed-in UAT Not Run because Docker is unavailable.
+
+- Role capability release, 2026-11-17: Final commit `ae61534` reached feature, `waleed`, and `production`. GitHub run 43874294152 passed validation and VPS deployment, including production migration and exact revision-label checks. The public `x-cms-deployment` header matched `ae6153403008495c444dc449f90305b7fe4d3f3b`, and `/api/health` returned 200 with status `ok`. The preceding follow-up run 43873409586 failed the source-size lint gate, was not deployed, and was repaired in the final commit. Local full repository gate passed 78/78 with required coverage. Signed-in role UAT Not Run.
+- REQ-NOTIFY-001, REQ-REPORT-001, REQ-RBAC-001, METHOD-AUDIT-001, UI-DESIGN-001 ticket context and dashboard drill-down, 2026-11-17: Internal-ticket detail now loads and visibly explains the saved waiting, resolution, or rejection reason and detail in English/Arabic. New transitions snapshot localized reason text in the same activity transaction; legacy tickets are not rewritten. Ticket creation and note writes commit before deduplicated in-app notifications are enqueued for the creator, requested/assigned employee, and active target-department users, excluding the actor. Notification failures are logged without customer/note content and do not roll back committed work. Justification and satisfaction cards are accessible links to validated complaint search filters; branch, role, department, and permissions remain server-session inputs and a client branch override is tested as ignored. Passed internal-tickets API 11/11, complaints API 103/103, web shell 244/244, focused queue/link 2/2, typecheck, lint, OpenAPI check, security check, and diff check. Hydrated English/Arabic Playwright proof passed exact link and overflow assertions; screenshots were inspected. Security self-check: session scope remains backend-owned; ticket writes and activity remain one transaction and notifications follow commit; no token, password, provider secret, customer note, or status detail enters logs/audit; portal exposure is unchanged; allowed scoped filters and invalid filters are tested. Production release and signed-in live UAT Not Run at this entry.
+- Ticket context production release, 2026-11-17: Commit `eade7f7` was atomically fast-forwarded to `codex/system-data-read-api`, `waleed`, and `production`. GitHub Production Deployment run 44034927092 completed successfully: Validate and Test passed, Deploy to VPS passed, and the workflow's public revision and `/api/health` gates passed. No production ticket status or note was changed during verification. Signed-in delivery of an internal-ticket notification and live dashboard drill-down remain Needs Human Review.
+- REQ-BOOK-LANE-001, REQ-RBAC-001, METHOD-AUDIT-001, UI-DESIGN-001 Irbid periodic import preparation, 2026-11-17: Read the `اربد` worksheet range A1:K59 without modifying the workbook and extracted 170 booking entries across 19 active dates. Prepared 160 clear rows and held 10 ambiguous rows for review: four lack mileage, two lack a car model, two have invalid phone lengths, and two contain multiple phone numbers. Each clear row retains its exact original entry as Notes, a validated phone, source model family, source mileage, source hour, and a stable key. The existing periodic importer now accepts an exact batch count and configurable center; the new bilingual Irbid panel targets `center_north` General while Amman defaults remain unchanged. Live writes still go only through the existing authenticated appointment API and capacity/duplicate preflight. Passed actual 160-row parser validation, focused import tests 7/7, web 245/245, service-bookings API suite, typecheck, lint, OpenAPI check, security check, and diff check. Security self-check: server session still owns booking permission and service-center/lane validation; API tests cover Admin allowed and non-Admin denied lane configuration, session/CSRF guards, capacity/model validation, and same-transaction metadata-only appointment audit; no credentials or customer content enter Git or audit metadata; portal exposure is unchanged. Deployment, rendered live UI inspection, and production appointment creation Not Run at this entry.
+- Irbid periodic production import, 2026-11-17: Release `b5c9681f9c4775e8dc6312fe0808d0a133bd99ee` was pushed to `codex/system-data-read-api`, `waleed`, and `production`; the public deployment header matched that exact revision. In the signed-in Admin Booking Settings flow, all catalog families resolved against active models, including the safe Song Plus fallback and a reviewed ROX 7-seat selection. Preflight showed Ready 160, Already imported 0, Needs review 0. The authenticated create flow completed all 160 appointments through the existing service-bookings API. Final live readback showed Created 160, Already imported 160, Ready 0, Needs review 0, which also proves duplicate protection recognizes the completed batch. The 10 ambiguous review rows were not uploaded or created. Source artifacts remain untracked under `outputs/` and `tmp/`; no customer data was committed.
+- REQ-BOOK-LANE-001, REQ-RBAC-001, METHOD-AUDIT-001, UI-DESIGN-001 final Amman periodic import preparation, 2026-11-18: Reconciled the final `الصيانات  الدورية` source range into 128 unique Amman General bookings with zero per-cell count differences. The 19 November 10:00 source cell contributes five rows. Applied only the user's explicit overrides: 5,000 km to the two six-month services and JAC E10X to the single `jac ex10` entry. The private batch and source data remain untracked. Admin's Amman periodic panel now requires exactly 128 rows and maps the reviewed JAC E10X value to an active E10X catalog model when necessary. Passed web 246/246 (including exact 128-row parsing and JAC mapping), typecheck, lint, OpenAPI check, security check, and diff check. Production deployment, signed-in rendered preflight, final user confirmation, live creation, and persisted duplicate readback are Not Run at this entry.
+- REQ-BOOK-LANE-001, UI-DESIGN-001 working-hour timeline range, 2026-11-18: Removed the day timeline's hardcoded 08:00–18:00 display range. Visible rows now derive from the selected active lanes' authenticated availability responses; multiple selected centers use the earliest opening through the latest closing. A safe 08:00–18:00 fallback remains only when no valid availability has loaded. Current-time placement and past-hour collapsing use the same range. Passed unit coverage for 09:00–17:00, mixed-center and fallback ranges; web 247/247; typecheck; lint; security check; diff check; and EN desktop/AR mobile timeline browser proof with no serious/critical Axe findings. Inspected screenshots show 09:00 as the first row and 16:45 as the last slot, with no 08:00 or 17:00 row. This display-only change adds no mutation, RBAC input, audit path, credential handling, or portal exposure. The separate live Amman periodic preflight remains 69 ready, 59 already imported, 0 review; no production booking was created.
+- ARCH-FILES-001, REQ-FILES-001 internal-ticket PDF attachments, 2026-11-18: Ticket creation and private-note attachments now accept `.pdf` with `application/pdf` alongside JPG, PNG, and WebP. The existing conservative limit remains 5 MB per file in both browser validation and the API. Server validation rejects extension/MIME mismatches, non-PDF bytes under a PDF name, declared oversize payloads, and base64 payloads whose estimated or decoded bytes exceed 5 MB; the encoded-size check occurs before allocating a decoded buffer. Stored PDF objects retain a `.pdf` key suffix. Passed: attachments API 44/44 (allowed PDF plus denied mismatch/signature/declared-size/actual-size cases), web 247/247, typecheck, lint, OpenAPI check, security check, navigation browser proof, and diff check. The rendered English ticket form screenshot was inspected and shows the PDF option with the 5 MB guidance without overflow. Security self-check: internal-ticket routes continue to derive staff authority from the existing server session and guards; no client role/branch authority was added; attachment writes and existing ticket activity/audit behavior were not changed; no credential or file content is logged; customer portal exposure is unchanged; focused tests cover an allowed PDF and denied spoofed/oversize payloads. Production deployment and signed-in live upload remain Not Run.
+- REQ-RBAC-001, UI-DESIGN-001 department ticket dashboard drill-down, 2026-11-18: Simplified the internal-operations manager dashboard to two actionable cards only: tickets received by the signed-in manager's department and tickets sent by that department. Removed the manager filter/export panel, completion/KPI cards, employee performance table, and inactive internal search/filter controls. Counts now use the department id from the authenticated server principal and exclude tickets still awaiting sender-department approval. Each bilingual card opens `/internal-tickets/my-work` with an exact department-received or department-sent filter; the guarded department read returns both directions only for the principal's own department, and the destination filter excludes unrelated and pending-approval tickets. Passed: internal-tickets API 12/12, reports API 47/47, web 249/249, typecheck, lint, OpenAPI check, security check, diff check, and EN/AR Playwright link/overflow proof with no serious/critical Axe findings in the changed dashboard section. English and Arabic screenshots were inspected. The redesign skill led to removal of dead controls and unrelated metrics while retaining the existing design tokens and Card primitives. Security self-check: department scope comes only from the server session; the controller still denies another department to non-admin users; no workflow mutation, audit path, credential logging, or portal exposure changed; allowed own-department reads and the scoped sent/received query shapes are covered. Production deployment and signed-in live drill-down remain Not Run.
+- REQ-RBAC-001, UI-DESIGN-001 dashboard correction, 2026-11-18: The user clarified that the original internal operations layout was to remain intact. Restored its analysis filters, export, four cards, and employee performance panel. Kept the API's server-session department counts and matching department sent/received list routes; only those two cards have scoped labels and direct links. Passed web 249/249, typecheck, lint, EN/AR Playwright link/overflow proof and focused Axe checks on changed cards. Initial browser Axe scan found preexisting unlabeled search/filter controls in the restored layout; focused changed-card scan passed. Screenshots inspected. Security self-check: existing backend department scope and denied cross-department route remain unchanged; no workflow writes, audit changes, portal exposure, or credential logging were introduced. Signed-in production review remains Not Run.
+
+- REQ-BOOK-CALENDAR-001, REQ-BOOK-LANE-001, UI-DESIGN-001 booking closure calendar, 2026-11-19: Added center-specific inclusive date-range closures with a reason, a persisted Prisma table/migration, Admin-only list/create/delete API, CONFIG audit in the write transaction, and create/reschedule/availability enforcement. The Admin booking settings tab shows an EN/AR month calendar, closed days, range selection, and reopen controls. Existing appointments remain stored and visible on the appointment timeline. A time-dependent preexisting SMS reminder test was stabilized with a fixed clock.
+  Passed: 51/51 focused service-bookings API tests (including allowed/denied Admin writes, invalid range, closed-date create/reschedule), 249/249 web tests, EN/AR booking-closure Playwright proof with no serious/critical Axe violations, EN/AR booking-timeline browser proof, typecheck, lint, production build, Prisma validation, migration SQL sanity, OpenAPI check, and diff check. English desktop and Arabic mobile screenshots were inspected; the Arabic weekday labels were shortened after visual review.
+  Security self-check: role and branch context come from the server session via SessionAuthGuard/RbacGuard and StaffPrincipal; frontend center selection does not supply authority. CSRF guards protect both writes. Closure create/delete and CONFIG audit use one Prisma transaction. Appointment create/reschedule remain guarded by server-side closure lookups and existing appointment audit/history behavior. Closure audit metadata includes only center, dates, and reason; no password, OTP, token, hash, or provider secret. Customer portal routes and exposure are unchanged. Allowed Admin create and denied non-Admin create/delete are tested. Production database migration, deployment, and signed-in live UI proof are Not Run.
+  Local database status check Failed: Prisma could not reach the configured localhost:5432 schema engine. Migration application was not attempted; the migration must run when the local or release database is available.
+
+- REQ-BOOK-CALENDAR-001, NFR-DATA-001, NFR-AVAIL-001 production release preflight, 2026-11-19: Live revision ce0669948d8a5a554040d3a0d9b37a0f6f08fd42 was healthy. Production migration history ended at 20261116130000_role_capability_permissions with no unresolved failures; the only newer repository migration is 20261119090000_service_booking_closures, which creates one table and index and does not modify existing data. Live counts before release: 885 service appointments (874 BOOKED, 11 CANCELLED), 2 service centers, 5 complaints, 13 customers. Fresh PostgreSQL custom-format backup and attachment-volume archive were created under root-only VPS backup storage, listed successfully, and SHA-256 checked. The dump restored into an isolated temporary PostgreSQL database with matching counts 885/2/5/13, then the temporary database was removed. Independent copies were transferred over SSH to this computer, SHA-256 matched, encrypted with Windows DPAPI CurrentUser, and round-trip decrypted/hash verified; unencrypted local temporary files were removed. Recovery note is in untracked `outputs/booking-closure-backup/RECOVERY.txt`. Passed root tests 78/78 with coverage gates, focused booking API 51/51, EN/AR closure browser proof, security check, backup check, OpenAPI, typecheck, and lint. No production mutation has run yet.
+
+- REQ-RBAC-001, REQ-COLLAB-001 Internal Officer work scoping, 2026-11-19: Traced the leak to broad same-department internal-ticket and task queries plus an unfiltered My Work merge. Restrict Internal Officer ticket lists to requested/assigned IDs, deny department and coworker list endpoints, deny unrelated ticket detail and attachment reads, deny team workload, restrict task today and board to named participation, and deny unrelated task detail/manage. Managers retain department scope. The role, user, and department come from the server session; frontend filtering is defense in depth. No state-changing path, audit payload, schema, migration, appointment, existing ticket/task row, or attachment was modified. Passed: tasks API 46/46, internal-ticket API 15/15, web shell 250/250, three focused officer module regressions, internal-ticket module specs 9/9, typecheck, lint, OpenAPI, security check, diff check. Failed: full legacy tasks module specs 5/45 due stale manager permission/actor expectations; new officer tests passed independently. Security self-check: allowed named work and denied same-department unrelated work are tested at API/service boundaries; server session owns authority, and direct URL/attachment reads are guarded. Production signed-in UAT and deployment pending.
+- REQ-RBAC-001 task spec correction, 2026-11-19: The five broader task module spec failures were stale manager fixture grants and expected session actor fields. Updated those test fixtures and reran the full controller/service module specs: Passed 45/45. No production behavior changed in this correction.
+- REQ-RBAC-001, REQ-COLLAB-001 production release, 2026-11-19: Commit 4a9c62d5d97ca66e4006fdf3d51456f5140de4e5 fast-forwarded production. GitHub Actions run 44489612448 completed Validate and Test and Deploy to VPS successfully. API `/api/health` returned HTTP 200 at the matching revision and the API container was healthy. A fresh pre-deployment dump `cms-auto-20261119T084352Z.dump` was nonempty, passed `pg_restore -l`, and had SHA-256 8d8305e32e720ca55615d522358421fb158d84685ffeef6daa1ad0a874294e6a. Read-only live counts before/after were appointments 898/900, complaints 5/5, customers 13/13, tasks 72/72, internal tickets 54/55; no count decreased. Root tests 78/78 and coverage gates passed. Authenticated live Internal Officer and Internal Manager browser UAT remains Needs Human Review because no staff credentials were used.
+
+- NFR-PERF-001, NFR-AVAIL-001, NFR-DATA-001, REQ-BOOK-LANE-001 concurrent staff creation repair, 2026-11-21: Live API logs showed failed Server Action lookups from stale browser deployments. Ticket references based only on milliseconds and booking references based on daily row count could collide under simultaneous creates. Ticket object storage waited inside a Prisma interactive transaction, and the booking page loaded every historical appointment on each visit. Replaced the two staff create forms with stable same-origin API requests, added per-request UUID replay recovery and collision-resistant references, staged ticket objects before the write transaction, made local object writes asynchronous, and made post-commit reminder failures report the persisted appointment as saved. The booking calendar initially loads a three-month window and fetches history only when searching. Existing DB rows and attachments were not changed; no migration or destructive command is included. Passed: service bookings API 55/55, internal tickets API 18/18, web API client 116/116, web shell 250/250, root tests 78/78 with coverage gates, typecheck, lint, OpenAPI, security, production build, EN/AR navigation, booking suggestions, booking search Playwright proofs, and diff check. Security self-check: server session remains the authority for role and scope, API writes retain session/CSRF guards, replay returns only a row created by the same actor, and existing transactional audit writes remain intact. No credential or customer text was added to audit logs. Read-only live counts before release: appointments 922, complaints 4, customers 13, tasks 72, internal tickets 66. Production deployment, backup verification, and authenticated live UAT remain pending.
+
+- NFR-AVAIL-001, NFR-PERF-001 production pool repair, 2026-11-21: Deployment run 44877246025 passed CI validation then failed before replacing containers because the mandatory PostgreSQL dump could not connect: FATAL too many clients already. PostgreSQL max_connections is 100; process inspection showed about 81 API and 19 worker connections, while API logs also contained connection exhaustion errors. Twenty-five Nest modules each provide a PrismaService, creating many pools. Production API, migration, and worker DATABASE_URL values now cap each pool at two connections; no schema or data mutation is involved. Focused deployment test 8/8, lint, and diff check Passed. `prod:config:check` without a local production env file Failed as expected due missing required deployment secrets; the live VPS configuration check Passed. Paused the old worker to free connections and created a fresh custom PostgreSQL dump `cms-auto-manual-20261121T065415Z.dump` (1,093,177 bytes), verified with `pg_restore -l` and SHA-256 `6d38617b57a3d704e9722c959b90d87821441936b9ec029ce6bf160112e68294`. Live counts after backup were 922 bookings, 4 complaints, 13 customers, 72 tasks, 67 tickets. API/web remained healthy on old revision 4a9c62d; corrected deployment and worker restart pending.
+
+- NFR-AVAIL-001, NFR-PERF-001, NFR-DATA-001 corrected production release, 2026-11-21: Revision 879153d9f11ce88d9daa8064cba90b89fac400e1 passed GitHub Actions run 44877805909 (Validate and Test, Deploy to VPS). Its fresh workflow backup `cms-auto-20261121T065807Z.dump` was 1,093,602 bytes, passed `pg_restore -l`, SHA-256 `f88afb0391b8cfbbf142bf4b1c5b5b38b79e858fcb40661e751d6db803094b24`. Public `/api/health` returned HTTP 200 with the matching deployment header and configured database/Redis. API, web, worker, Caddy, PostgreSQL, and Redis all reported healthy. Read-only counts before/after were appointments 922/925, complaints 4/4, customers 13/13, tasks 72/72, internal tickets 67/67 at the final pre-release checkpoint; no count decreased. PostgreSQL app connections after release were 28 API and 18 worker, leaving about 52 of 100 connections free including two local administration sessions. No migration, purge, import, or attachment delete ran. Authenticated live staff creation UAT remains Needs Human Review because staff credentials were not used.
+
+- METHOD-API-001, METHOD-TEST-001, ARCH-UI-001, UI-DESIGN-001 optional department phone rule, 2026-11-21: Staff sending an internal ticket to a department with the phone duplicate field may enter a Jordanian 07 mobile number (e.g. 0791401860) or leave it blank. Entered local and +962 numbers normalize to the same persisted duplicate key, so existing ticket detection and separate-problem acknowledgement still apply. Legacy required flags on phone-rule fields are ignored by the create validator; other required custom fields retain validation. Admin creation now stores phone-rule fields as optional and the UI labels them accordingly. Existing data, role scope, audit behavior, and portal exposure are unchanged. Passed internal-ticket API 18/18, web shell 250/250, EN/AR Playwright phone proof with desktop/mobile screenshots inspected, typecheck, lint, OpenAPI check, security check, diff check. Security self-check: server session still supplies role and department scope; duplicate reads remain scoped to accessible tickets, with allowed and denied API cases; ticket/activity/phone-index/audit writes remain in one transaction; no phone content is added to audit or logs; portal exposure is unchanged. Production deployment and signed-in live UAT Not Run.
+
+- ARCH-UI-001, UI-DESIGN-001 Internal Tickets board scroll containment, 2026-11-21: Changed the app shell's page overflow to clip horizontally so its sticky desktop sidebar remains anchored during page scroll. The Department and My Work ticket board cards now have bounded height and their own two-axis scrolling, including keyboard focus and EN/AR region labels. Passed typecheck, lint, web shell 250/250, and a focused EN/AR Playwright layout proof that measured both scroll axes and checked the sidebar screen position after page scroll; screenshots inspected. No API, permission, workflow, audit, database, or portal behavior changed. Live signed-in UAT and production deployment Not Run.
+
+- METHOD-API-001, METHOD-TEST-001, ARCH-UI-001, UI-DESIGN-001 Internal Tickets production release, 2026-11-21: Commit 9442880f35aeb1e056cd3aa6f465ae2e80a55fc2 reached source, waleed, and production branches. GitHub Actions run 44881260117 completed with Validate and Test and Deploy to VPS both successful. The workflow includes a required nonempty pre-deployment PostgreSQL dump before container replacement; its gate passed, but an independent backup listing/restore was Not Run. Public /api/health returned HTTP 200, status ok, databaseConfigured true, redisConfigured true, and matching x-cms-deployment revision. Signed-out /internal-tickets returned 307 to sign-in. Passed local production build, root tests 79/79 with coverage thresholds, internal ticket API 18/18, web shell 250/250, EN/AR phone and scroll Playwright proofs, typecheck, lint, OpenAPI, security check, development backup readiness, diff check. No new database migration; no production record mutation was used for verification. Signed-in staff UAT remains Needs Human Review.
+
+- REQ-ADMIN-001, REQ-RBAC-001, METHOD-AUDIT-001 Khalda Finance staff account import, 2026-11-23: Read workbook values and displayed fill colors. Seven highlighted rows (2, 4, 14, 15, 18, 19, 20) were excluded. The 12 unhighlighted rows included two sharing one phone (rows 12 and 13, SAP codes LOB26 and LOB03); both were withheld for human review. Production read-only preflight found active INTERNAL_OFFICER, Khalda, and Finance records and no existing username or phone matches among the ten remaining rows. A pre-import PostgreSQL custom-format dump (1,185,597 bytes) passed pg_restore -l and was protected with mode 600. Created ten accounts through AdminUsersService, which validates identifiers and assignments, hashes passwords, and writes the user, initial ticket rule, and audit within a transaction. Audit metadata omitted the phone because it is also the initial password; no plaintext password or hash was printed in import results. Readback verified username, bilingual names, phone, role, branch, department, Argon2 hash against the supplied phone, initial ticket rule, and an admin_user_created audit entry for all ten. Security self-check: service validation used current server-side role/branch/department records; no UI-supplied actor or scope was trusted for workflow authorization; user writes and audit entries were transactional; no customer portal route or data was touched. Existing allowed/denied admin API tests were not rerun because application source did not change. Live preflight, backup, creation, and readback Passed. Full test suite and signed-in UI check Not Run.
+
+- REQ-FILES-001, ARCH-UI-001, UI-DESIGN-001 internal ticket draft attachment removal, 2026-11-23: Selected files now appear as a list with EN/AR Remove controls in the new-ticket draft. Removing one changes the browser file input, in-memory selected files, and stored draft names; removing the final file clears the file-present indicator. The browser proof restored a draft, removed files individually, checked persisted names and the file input, then submitted and verified that only the reselected file reached the ticket payload. Passed: EN/AR browser proof, web tests 250/250, typecheck, lint; desktop and mobile screenshots inspected. No API route, database record, server role/branch authority, audit flow, or customer portal changed. No deletion of submitted attachments was added. Production deployment Not Run.
+
+- REQ-FILES-001, ARCH-UI-001, UI-DESIGN-001 internal ticket draft attachment removal production release, 2026-11-23: Commit 6fc7f3a033afcc2709fd1a1198783b3c1ea164bd reached source, waleed, and production branches. GitHub Actions run 45125200459 completed successfully: Validate and Test and Deploy to VPS. The workflow's required predeployment PostgreSQL backup and service/revision checks therefore passed. Public landing and `/api/health` returned HTTP 200 with matching `x-cms-deployment`; API health reported databaseConfigured and redisConfigured true. Signed-out `/internal-tickets/new` returned 307. Local Passed: EN/AR browser draft/file removal and submit proof, web tests 250/250, root tests 79/79 with coverage, production build, typecheck, lint, OpenAPI, security, diff check. A transient 502 was observed during the container switch and resolved before workflow success. No schema migration or production record/attachment deletion was introduced. Independent backup listing/restore and authenticated live staff UAT Not Run.
+
+- REQ-RBAC-001, REQ-COLLAB-001, ARCH-UI-001, METHOD-TEST-001 internal officer task and receiving-team ticket visibility repair, 2026-11-23: The quick-add task form rendered multiple selected officer and department checkboxes, but its server action omitted both arrays. It now forwards all selected IDs; existing backend validation chooses one accountable assignee, persists other selected users as participants, checks each recipient in server scope, and writes task/history/audit transactionally. Internal-ticket lists and detail now permit an active, unclaimed team ticket to officers in its target department, using departmentId from the server session. The My Work ticket views preserve those cards; coworker-assigned and other-department tickets remain denied. Passed: internal tickets API 19/19 (allowed target-team, denied other-team and coworker), tasks API 46/46, web shell 251/251, web API client 117/117, root tests 79/79 with coverage, typecheck, lint, OpenAPI, security, production build, visual 96 route previews, accessibility 24 previews, EN/AR permissions browser proof, diff check. English ticket board and Arabic mobile task screenshots inspected. Security self-check: server session owns role, user and department scope; backend task recipient validation remains authoritative; read-path changes make no state changes or side effects; existing task mutations keep status history and audit in one transaction and notifications after commit; no password, OTP, token, hash or provider secret is logged or returned; customer portal exposure is unchanged; allowed and denied ticket cases are tested. Production release and authenticated live staff UAT Not Run at this stage.
+
+- REQ-RBAC-001, ARCH-UI-001, UI-DESIGN-001 Internal Officer Department Ticket Board personal column repair, 2026-11-23: User screenshot for TKT-1795417004671-62f3611b showed a Team Tasks card and no officer-named column. Internal Officers are correctly denied the manager-only team workload endpoint, but the board previously used that endpoint as the only source for employee columns. The board now uses the authenticated server-session user ID and bilingual names to render that officer's own column, including individually assigned tickets, while manager/admin columns still use scoped team workload. EN/AR render test passed with an empty team workload response and checked the officer's card and column. Targeted Playwright screenshots showed the English desktop team and personal columns and Arabic mobile layout; screenshots inspected. Web shell 252/252, typecheck, lint, production build and diff check Passed. No API, database, audit, or portal change; the server still controls which tickets enter the board. Deployment pending at this point.
+
+- REQ-RBAC-001, REQ-COLLAB-001, ARCH-UI-001, UI-DESIGN-001 officer ticket board release, 2026-11-23: The recipient/team visibility fix at 9631ddd passed GitHub Actions run 45129495584, and the officer personal-column fix at 69c667891bc95de3295105d506fc2a7a7cf2e885 passed run 45130244488 (Validate and Test, Deploy to VPS). Public landing and /api/health returned HTTP 200 and x-cms-deployment 69c667891bc95de3295105d506fc2a7a7cf2e885; health reported databaseConfigured and redisConfigured true. Signed-out /internal-tickets/new returned 307 to sign-in. The workflow predeployment backup and service/revision gates passed; an independent backup restore was Not Run. Authenticated live officer review of ticket TKT-1795417004671-62f3611b remains Needs Human Review because no staff session was used.
+
+- REQ-RBAC-001, REQ-COLLAB-001, ARCH-UI-001, UI-DESIGN-001 receiving-department board scope, 2026-11-23: The Department Ticket Board previously merged tickets requested by the current user with target-department tickets, causing an outbound unassigned ERP ticket to appear in the sender department Team Tasks column. It now selects only targetDepartmentId equal to the signed-in session department for non-admin boards; admin retains the all-department board. My Work Sent still shows outbound tickets and ERP still sees its incoming team ticket. Passed: allowed receiving/denied outgoing regression with Sent assertion, web tests 253/253, typecheck, lint, production build, English desktop and Arabic mobile Playwright screenshot review, diff check. Security self-check: the department ID comes from the server session; backend authorization is unchanged and continues to deny unauthorized ticket reads; allowed and denied display cases are tested. No state change, status history, audit, notification, secret, database record, or customer portal exposure was changed. Production deployment and signed-in live UAT Not Run at this stage.
+
+- REQ-RBAC-001, REQ-COLLAB-001, ARCH-UI-001, UI-DESIGN-001 receiving-department board production release, 2026-11-23: Commit c649cd54cd22185103da4853420f401bac867a90 reached source, waleed, and production branches. GitHub Actions run 45133186347 completed Validate and Test and Deploy to VPS successfully, including its required predeployment backup and service/revision gates. Public landing and /api/health returned HTTP 200 with x-cms-deployment c649cd54cd22185103da4853420f401bac867a90; health reported databaseConfigured and redisConfigured true. Signed-out /internal-tickets/new returned 307 to sign-in. Authenticated live review of TKT-1795417004671-62f3611b remains Needs Human Review because no staff session was used. Independent backup restore Not Run.
+
+- REQ-RBAC-001, ARCH-UI-001, UI-DESIGN-001 Internal Manager officer workload board, 2026-11-23: The manager board now orders officer columns by active assigned ticket count descending, with locale-aware name ties. All, Active, and Free buttons filter only officer columns; Team Tasks and the existing ticket scope remain visible. Active excludes RESOLVED, CLOSED, and REJECTED, matching the API workload definition; a free officer has zero active tickets. Current active count appears under each officer name, and empty filter results have English/Arabic messages. Passed: sort/filter behavior test covering active, waiting, resolved, closed, zero-count, manager controls and officer control absence; web tests 254/254, typecheck, lint, production build, English desktop and Arabic mobile Playwright screenshot review, diff check. Security self-check: team roster and tickets still come from server-scoped endpoints and role permissions; officer view does not expose manager filter controls or coworker roster; no state change, audit, secret, database record, or portal exposure changed. Deployment and signed-in live manager UAT Not Run at this stage.
+
+- REQ-RBAC-001, ARCH-UI-001, UI-DESIGN-001 Internal Manager officer workload production release, 2026-11-23: Commit 119df009096ae6c16d379794f99a304b09448002 reached source, waleed, and production branches. GitHub Actions run 45137450507 completed Validate and Test and Deploy to VPS successfully, including required predeployment backup and service/revision gates. Public landing and /api/health returned HTTP 200 with x-cms-deployment 119df009096ae6c16d379794f99a304b09448002; health reported databaseConfigured and redisConfigured true. Signed-out /internal-tickets returned 307 to sign-in. Local proof passed: web tests 254/254, typecheck, lint, production build, English desktop and Arabic mobile screenshot review, diff check. Signed-in manager UAT remains Needs Human Review because no staff session was used. Independent backup restore Not Run.
+
+- REQ-COLLAB-001, ARCH-UI-001 Internal Tickets training video, 2026-11-23: Using only the test INTERNAL_OFFICER account, recorded a captioned live 39.76-second WebM walkthrough at outputs/internal-tickets-demo.webm (3,078,489 bytes). Login occurred before video recording, so the password is absent from the video. The recording shows department versus specific-officer selection, submits one labeled training ticket to test in IT, shows My Work Sent and Received, opens the assigned ticket, presses Accept, and verifies IN_PROGRESS. Training ticket ID ba9a5b65-b68f-4cc2-a82c-fa311b0025ac remains IN_PROGRESS. Because only one account was authorized, test is both requester and receiver; this is disclosed in the handoff. Sampled video frames were visually inspected at the form, recipient choice, Received view, Accept button, and In Progress result. No application source or deployment change.
+- REQ-SEARCH-001, REQ-CUSTOMER-001, METHOD-TEST-001, ARCH-UI-001 global staff search repair, 2026-11-25: Added authorized internal-ticket search across reference, title, description, notes, and normalized phone-rule values. Customer and complaint phone searches accept 07 and +962 forms; complaints also match descriptions, investigation notes, and comments, while tasks match title, next action, and comments. Search results rotate types so customer and ticket matches are visible within the limit; customer links open customer detail. The OpenAPI canonical source and generated contract include INTERNAL_TICKET. Passed: search API (including officer allowed/denied query scope, phone forms, and mixed results), web 254/254, typecheck, lint, OpenAPI, security check, visual proof 96/96; inspected English staff shell screenshot. Failed: work-queues E2E proof, unrelated pre-existing queue pagination expectation at tools/work-queues-proof.mjs:40 (undefined !== 2). Security self-check: role, branch, and department values come from the server session, never query input; ticket officer scope excludes other assignees and unrelated departments; customer and complaint branch scopes remain active; search is read-only and changes no state, history, audit, or side effects; no credentials or note text is logged; portal routes and exposure are unchanged. No production deployment or authenticated live UAT was run.
+- WORKFLOW-MATRIX-001, REQ-COMPLAINT-001, ARCH-UI-001 investigation writer attribution, 2026-11-25: The staff complaint detail read model derives the writer of the latest investigation text from the closest same-transaction status-history event to investigatedAt, using the actor's bilingual names. The staff complaint page displays that name beside Investigation Findings & Notes. Legacy notes without matching history show no name to avoid a false attribution. The field is in the complaint detail OpenAPI response and typed web mapping. Passed: workflow API 103/103 including backup-officer and missing-history cases, web shell 255/255 including EN/AR heading render, web API client 117/117 including field propagation, complaint-workflow E2E, typecheck, lint, OpenAPI, security check, visual 96/96, focused English and Arabic Playwright screenshots inspected, diff check. Security self-check: author identity comes only from the server-stored workflow actor; staff detail keeps existing session, RBAC, and branch guards; the customer portal does not use this read model; this read-only change makes no state or audit writes, logs no credentials, and exposes no new staff PII through the portal. Deployment and signed-in live UAT Not Run. The pre-existing work-queues proof failure remains pending separately.
+- REQ-SEARCH-001, WORKFLOW-MATRIX-001, REQ-COMPLAINT-001, ARCH-UI-001 predeployment verification, 2026-11-25: Repaired the previously failing work-queues proof fixture by including required displayTimeZone and expecting the current pageSize+1 request limit; production code is unchanged by that repair. Passed work-queues E2E, complaint-workflow E2E, search API 9/9, workflow API 103/103, web shell 255/255, web API client 117/117, root tests 79/79 with coverage, typecheck, lint, OpenAPI, security, production build, visual 96/96, focused EN/AR investigation screenshots inspected, diff check, and development backup readiness. Security self-check: search role/branch/department scope is server-session-derived and tested for allowed/denied ticket visibility; complaint author is taken from server workflow history on the staff-only detail projection; no portal route, state change, audit writer, or secret logging is changed. Production release and signed-in UAT remain Not Run at this checkpoint.
+- REQ-SEARCH-001, WORKFLOW-MATRIX-001, REQ-COMPLAINT-001, ARCH-UI-001 production release, 2026-11-25: Commit c062e13fa34a64acd0104bcc1ad7a773c7464097 reached release, waleed, and production branches. GitHub Actions run 45568216595 attempt 1 passed validation but failed before upload at Check VPS SSH Reachability. The site's SSH port was subsequently reachable from the local host; retry of failed jobs (attempt 2) passed Deploy to VPS. Workflow includes a required nonempty pre-deployment PostgreSQL backup and all-service health/revision gates. Public /api/health returned HTTP 200 with matching x-cms-deployment revision, databaseConfigured true, redisConfigured true. Unauthenticated /api/search returned 401; /internal-tickets and /complaints/cmp-smoke redirected to sign-in. The production branch points to the release commit. Independent backup restore and authenticated live staff search/complaint review remain Not Run. No production data was mutated for smoke checks. Untracked outputs, tmp, and uploads were excluded from the commit and release.
+- REQ-COMMENTS-001, REQ-COLLAB-001, ARCH-UI-001, UI-DESIGN-001 multiline Working Notes, 2026-11-25: Complaint and internal-ticket note composers now use a shared shadcn textarea that wraps long text and grows to 192px, then scrolls vertically. Saved note bodies preserve line breaks and wrap long unbroken text within their cards. Passed web shell 255/255, hydrated EN/AR Playwright wrapping geometry and inspected screenshots, EN/AR production Next navigation proof, visual previews 96/96, typecheck, lint, OpenAPI, security check, production build, and diff check. The production Next navigation fixture was updated for textarea selectors and to supply its missing controlled response on the production /api/internal-tickets create path. Security self-check: note creation still uses the existing authenticated backend write; no server scope, audit, state, or portal exposure changes; no note content or credentials enter logs. Production deployment and signed-in live UAT Not Run at this checkpoint.
+- REQ-COMMENTS-001, REQ-COLLAB-001, ARCH-UI-001, UI-DESIGN-001 multiline Working Notes production release, 2026-11-25: Commit 478dd21f98de4c2e8211071d5f7293c4c588bb21 reached source, waleed, and production branches. GitHub Actions run 45572415386 passed Validate and Test and Deploy to VPS, including its pre-deployment backup and service/revision gates. Public /api/health returned HTTP 200 with matching x-cms-deployment revision, databaseConfigured true, and redisConfigured true. Signed-out internal-ticket and complaint detail pages returned 307 to sign-in. Signed-in note editing UAT and an independent backup restore were Not Run. No production data was mutated for smoke checks; untracked outputs, tmp, and uploads remained excluded.
+- REQ-REPORT-001, ARCH-UI-001, UI-DESIGN-001 reports workspace first slice, 2026-11-26: Added bilingual shadcn tab navigation and separate complaint/ticket trend sections. Passed web 255/255, typecheck, lint, existing report-board browser 46 assertions. Redesign-specific interactive proof, KPI reconciliation, performance work, and release pending. Backend session/RBAC authorization paths remain the source of report access. This slice introduces no writes or audit changes.
+- REQ-REPORT-001, UI-DESIGN-001 visible report drill-down, 2026-11-26: Workload cards now open Records, focus and scroll the labeled results region, and preserve a repeated selection. Keyboard Enter/Space activates actionable cards. SLA and average-time statistics are informational. The embedded result board uses shared filters and exposes all matching status columns so stored column preferences cannot hide matching records. Passed typecheck, lint, web 255/255, existing report browser 46 assertions, diff check. Focused full-workspace click proof remains pending before release.
+- REQ-REPORT-001, ARCH-UI-001, UI-DESIGN-001 reports redesign release preparation, 2026-11-26: Delivered workspace tabs, direct workload/department/officer drill-down with focus, visible responsive record lists, shared filter URLs and session restore, explicit creation-date semantics, separate complaint/ticket trends, server-derived totals, reduced unused record fetching, and complete exports in one scoped row query. Export choices and active status/date/owner filters are explicit. Exact uppercase RESOLVED retains legacy meaning. Passed web 255/255, report API 48/48 including export above 1000 rows, root 79/79 with required coverage and visual/accessibility/performance proof, typecheck, lint, OpenAPI, security, build, and EN/AR click/keyboard/filter/URL refresh/return/export chooser browser proof. Screenshots inspected. An overlapping standalone visual run failed because root tests regenerated its output directory; the root suite subsequently passed visual proof. Fresh review found four blockers, all repaired and re-reviewed with no remaining blocker. Security self-check: existing backend session/role/branch/department and export permission enforcement remains active; allowed and denied report access cases pass in report API/security suites. Export audit remains append-only and does not include credential contents. No complaint state or portal data projection changes. Live signed-in UAT and deployment remain pending.
+
+- REQ-REPORT-001, ARCH-UI-001, UI-DESIGN-001 reports production release verified 2026-11-28: GitHub Actions run 45813489054 completed Validate and Test and Deploy to VPS successfully for c35fa298951ff9df3a8f57ab4da2b3744ff23af8. Public /api/health returned 200 and the exact deployment revision with databaseConfigured and redisConfigured true. Signed-out /reports returned 307 to sign-in with the same revision header. Live signed-in report UAT remains Not Run. Pre-existing outputs, tmp, and uploads remain untracked and excluded.
+
+- REQ-REPORT-001, ARCH-UI-001, UI-DESIGN-001 report workspace corrections, 2026-11-28: Replaced department navigation and duplicate officer tables with inline expandable rows and one type-aware officer table. Added explicit filter chips, canonical search/status/date criteria for department and officer counts, detailed per-type paginated tables with saved per-user column keys, and a responsive desktop 4-column/2-row status board with independent scrolling and additional status pages. Detail tables remain contained on mobile. Passed reports API 54/54, web 255/255, root 79/79 with coverage and visual/accessibility/performance, EN/AR hydrated browser proof (filter projection, inline expansion, owner/dept request scope, pagination, saved columns after reload, retry, eight-card geometry, independent scroll, status paging, mobile overflow), typecheck, lint, security, OpenAPI, and build. Screenshots inspected in coverage/report-workspace-browser. Initial browser failure was a fixture locale detector matching 'departments'; fixed to parse locale query explicitly. Review blockers repaired and re-reviewed: restore the established 1,000-row export limit and explicit over-limit rejection (supersedes earlier unbounded-export evidence), and scope officer ratings to matching tickets. Security self-check: server session still supplies branch/department authority; scoped query tests reject caller scope overrides for CR_OFFICER, existing report/security suites cover allowed and denied access. This read-only workspace adds no business state mutations; existing export audit remains append-only and records the configured limit. No secrets logged, no portal projection changes, no record content persisted in column preferences. No migrations. Production deployment and signed-in live UAT pending.
+
+- REQ-REPORT-001, ARCH-UI-001, UI-DESIGN-001 correction release verified 2026-11-28: GitHub Actions run 46142713372 passed Validate and Test and Deploy to VPS for 145cbaa7842ba888ab00ee8cd88283290d0f7f9f. Live /api/health returned 200, exact x-cms-deployment, databaseConfigured=true and redisConfigured=true. Signed-out /reports returned 307 to sign-in with the same revision. Live signed-in UAT Not Run; no production record mutations used for verification. Existing outputs/tmp/uploads excluded.
+
+- REQ-REPORT-001, ARCH-UI-001, UI-DESIGN-001 saved report status selection, 2026-11-29: Enabled the shared shadcn checkbox selector in embedded Detailed Case Records Drill-Down, with select/clear and per-user browser Save columns. Eligible checkbox states intersect global status and record type; hidden saved choices survive filter changes; page resets on selection. Empty selection offers recovery. Passed web 255/255, report API 54/54 (including allowed/denied access), focused EN/AR workspace interaction proof for selection/clear/save/reload/type preservation/exact-status intersection recovery, standalone report board browser 46 assertions, typecheck, lint, OpenAPI, build, and diff check. Screenshots inspected. Fresh review found one empty-intersection issue; repaired and re-reviewed with no blocker. Security self-check: only status keys stored per server-session user/browser; no record content, secrets, backend authority, business mutations, audit changes, or portal changes. CI/root deployment validation and live signed-in UAT pending.
+
+- REQ-REPORT-001, ARCH-UI-001, UI-DESIGN-001 state-checkbox release verified 2026-11-29: Production workflow 46235059071 completed successfully for d202a741e2a85451a5c77db529ab75546036b39e, including validation/root tests and VPS build/health gates. Public health returned 200 with exact deployment revision. Live signed-in UAT Not Run.
+
+- REQ-COLLAB-001 AC2/3/4/6/7/9, REQ-COMMENTS-001, REQ-NOTIFY-001, REQ-RBAC-001, METHOD-AUDIT-001, METHOD-API-001, UI-DESIGN-001 — Working Notes @mentions, 2026-12-03:
+  - Implemented in complaint and internal-ticket Working Notes. Typing @ plus at least two name/username characters searches eligible colleagues; click or Arrow keys + Enter selects a real recipient. Selected recipients are removed when their token is edited/deleted and deduplicated when repeated. Saved notes display resolved recipients. Draft text survives API/conflict errors. Existing generated shadcn Button/Textarea primitives and design tokens are reused; English and Arabic/RTL copy is in dictionaries.
+  - Scoped existing collaboration directory search now matches usernames without returning them. Complaint notes use the existing audited mention persistence and collaboration queue; a mentioned complaint creator no longer gets a duplicate creator note notice. Notifications show localized mention text and links. Internal-ticket notifications show Ticket labels and reference numbers and remain in the existing Mentions filter.
+  - Internal-ticket notes have a dedicated HTTP-only controller. The server applies the same read policy to opening tickets, authorizing note creation, suggesting recipients and resolving explicit recipients; mention targets never grant access. Session and CSRF guards protect note writes. Direct recipients only, maximum 20. Resolved name snapshots live in existing NOTE_ADDED activity details, with note/activity/audit in one transaction. In-app and email delivery are queued after commit with recipient/event idempotency keys; ordinary participant notices exclude mentioned users. A queue failure is logged after commit and does not falsely report the saved note as failed (same best-effort enqueue limitation as existing participant notices).
+  - OpenAPI canonical and generated artifacts document GET /internal-tickets/{id}/mention-targets and POST /internal-tickets/{id}/notes, request/response/error/session/CSRF contracts. The new typed contracts client is used by server actions with forwarded session/CSRF context. No database migration, role grant, workflow transition, or portal projection was added.
+  - Passed: corepack pnpm typecheck; corepack pnpm lint (including boundaries, manifests, wiring and source budgets); corepack pnpm openapi:check; corepack pnpm build (production Next build), followed by final API tsc after backend audit/error handling; git diff --check.
+  - Passed: corepack pnpm test (79/79, tools coverage 89.38% lines / 83.44% branches / 90.51% functions); API complaints 107/107, communication-groups 9/9, internal-tickets 25/25, notifications 48/48, tasks 46/46; direct notifications.collaboration specs 2/2. Web shell 255/255, localization 13/13, api-client 120/120.
+  - Passed: corepack pnpm test:visual (96 route previews), corepack pnpm test:e2e -- accessibility (24 previews), and node --import tsx tools/working-note-mentions-browser.mjs (both actual note forms, EN desktop/AR mobile, keyboard, loading/empty/error, stale-result suppression, deletion/deduplication, draft retention/conflict, saved snapshots, notification links, no overflow or page errors, WCAG 2 A/AA and 2.1 AA at picker/saved states). Browser API/server-action responses use test doubles; real Nest HTTP proof separately covers session, CSRF, server identity and allowed/denied recipients.
+  - Screenshot review Passed: coverage/working-note-mentions/{en,ar,internal-en,internal-ar}-{picker,saved}.png. Inspected picker and saved note/notification layouts against the existing Working Notes and notification primitives; fixed selected-name contrast with text-brand-strong and removed an unsupported textarea ARIA attribute. Arabic username drafts use automatic text direction.
+  - Security self-check: actor/role/department/branch context comes from the session and record; explicit out-of-branch, unrelated-department and unauthorized officer recipients are denied before note persistence. Denials emit SECURITY audit records. Note, history activity, mention snapshots and COMMENT audit share the transaction; delivery begins only after commit. Audit metadata excludes content and credentials; snapshots contain IDs/names only. No new portal data path exists and public complaint comments reject mention payloads. Allowed/denied recipient, spoofed actor, CSRF, audit failure/no delivery and duplicate-notice cases ran.
+  - Validation repairs resolved: test fixture assumed explicit IN_APP rather than queueInternal's default, and initially omitted the existing collaboration. template prefix; corrected against canonical queue behavior. Browser harness needed an explicit context and Next router provider. Optional-field typing, contract import path, dictionary key collision and source-line limits were repaired; notes endpoints were separated as one cohesive controller. An unavailable Python launcher made no OpenAPI edits; insertion was rerun with Node and verified by contract checks. All final checks above actually ran.
+  - Scope was replanned before implementation into bounded server/contract/UI steps after discovering the separate internal-ticket note form. No backlog phase completion is claimed. Not Run: live authenticated UAT, production deployment, real mailbox/provider delivery, full database-backed end-to-end mention persistence. Needs Human Review: production staff UAT after a separately requested deployment. Existing untracked outputs/tmp/uploads were left untouched.
+
+- REQ-COLLAB-001, REQ-RBAC-001, METHOD-AUDIT-001 predeployment release review, 2026-12-03: User explicitly authorized deployment. Committed mention work on codex/working-notes-mentions and merged production 895d3e1 (Redis retention fix) without conflicts or history rewriting. Release review identified global default departments with NULL branch_id; the internal mention helper now derives scope from the department branch or the ticket requester's stored branch, never the caller-supplied branch. Added an allowed/default-department and denied/cross-branch regression, including audit branch assertion. Passed: internal tickets 26/26, worker 21/21, typecheck, lint/boundaries/wiring, OpenAPI. Public baseline health is 200 at 895d3e14442e65c2a7c7e53b945ff65a3f0694e4. Deployment will use the existing production workflow and fail-closed backup/health/revision gates. No production records or secrets queried; outputs/tmp/uploads excluded.
+
+- REQ-COLLAB-001, REQ-COMMENTS-001, REQ-NOTIFY-001, REQ-RBAC-001, METHOD-AUDIT-001, UI-DESIGN-001 — Working Notes mentions production release verified, 2026-12-03: User explicitly authorized deployment. Release 0da1f9c739594685530c9a0dfd4b7b4fe0a2d28e preserves production Redis retention fix 895d3e1 and includes the shared-department/requester-branch repair. GitHub Actions run 47120295438 completed Validate and Test and Deploy to VPS successfully. Logs confirm pre-migration backup creation/verification, all six long-running services healthy, and the exact public deployment revision. A temporary 502 occurred during container switching and recovered before acceptance. Independent public checks returned 200 for landing and /api/health, both with exact x-cms-deployment 0da1f9c739594685530c9a0dfd4b7b4fe0a2d28e; health reported status ok, databaseConfigured true and redisConfigured true. Unauthenticated mention lookup returned 401 AUTH_INVALID_CREDENTIALS. Local release checks Passed: internal-ticket API 26/26, worker 21/21, typecheck, lint/boundaries/wiring, OpenAPI, diff check. Previous feature proofs remain recorded above. The GitHub connector lacked ref-write permission; authenticated Git successfully fast-forwarded production with no force. No live business data was mutated for verification. Not Run: authenticated live mention UAT, real mailbox arrival, independent backup restore. Source/evidence branch: codex/working-notes-mentions; evidence-only follow-up is not a second production release. Existing outputs/tmp/uploads excluded.
+
+- REQ-ADMIN-001, REQ-RBAC-001, ARCH-UI-001, UI-DESIGN-001, METHOD-API-001 — categorized admin hub and country foundation, 2026-12-06:
+  - Replaced the flat admin directory with localized searchable groups: users/access, internal ticket configuration, organization, system/integrations, existing CRM/booking. Links use the canonical admin section catalog and backend-session principal; missing sessions expose no links. Existing generated shadcn primitives and design tokens reused; CLI registry invocation confirmed primitives already exist and no primitive was overwritten. No business/API write behavior changed.
+  - Passed: web shell sequential 259/259 (full suite), strict typecheck, lint/boundaries, OpenAPI drift, test:visual 96 previews, test:e2e accessibility 24 previews, web:perf 5 previews. Hydrated tools/admin-hub-browser.mjs Passed EN/AR at 1440/1280/1024/768/390: search, no matches/clear, keyboard focus, no page errors/overflow, all WCAG 2 A/AA + 2.1 AA axe checks, allowed/denied session links. Inspected coverage/admin-hub-browser/en-1440.png and ar-390.png; repaired Arabic text shrink before final browser rerun.
+  - Failed environmental checks retained honestly: parallel web suite esbuild heap exhaustion (sequential equivalent Passed); default pnpm build V8/Turbopack OOM with less than 400 MB free local physical memory. No production build pass or deploy claimed. Browser harness repairs: use explicit browser context for axe and a unique Arabic search term rather than a term legitimately matching CRM intake.
+  - Security self-check: visibility derives from /auth/me session response, never role query input; backend authorization remains mandatory. No state mutation, history/audit changes, provider calls, portal projection or credential logging. Allowed/restricted/missing session tests pass. Navigation filtering is not country data isolation.
+  - User confirmed independent Saudi/Iraq data/settings/admins with central super-admin control, new alobaidi-car.com nested hosts and separate GitHub repos. Private CMS-Internal-KSA and CMS-Internal-Iraq created and verified via GitHub API. User later accepted shared existing VPS with resource limits. Read-only Hostinger and SSH checks verified DNS access and existing server; DNS and Jordan production unchanged. Country runtime, federation, source publication, provisioning, rollout and UAT remain pending. See docs/operations/country-internal-cms.md for bounded plan. No backlog phase completion claimed.

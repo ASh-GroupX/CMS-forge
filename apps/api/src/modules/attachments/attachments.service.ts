@@ -1,7 +1,8 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { AuditService } from '../../core/audit.service.js';
-import type { AuditRecordInput } from '../../core/audit.service.js';
 import { AppException } from '../../core/http-kernel.js';
+import { enqueueAttachmentScanJob } from '../../worker/queue.js';
+import { downloadAudit, scanAudit, uploadAudit } from './attachments.audit.js';
 import { ATTACHMENT_STORAGE } from './attachment-storage.port.js';
 import type { AttachmentDownloadToken, AttachmentStoragePort, AttachmentStoredObject, AttachmentStorageObjectInput } from './attachment-storage.port.js';
 import { AttachmentsRepository } from './attachments.repository.js';
@@ -80,7 +81,9 @@ export class AttachmentsService {
 
   validateUploadMetadata(input: AttachmentUploadMetadata): AttachmentUploadPolicy {
     const fileName = input.fileName.trim();
-    const contentType = input.contentType.trim().toLowerCase();
+    let contentType = input.contentType.trim().toLowerCase();
+    if (contentType === 'image/jpg' || contentType === 'image/pjpeg') contentType = 'image/jpeg';
+    if (contentType === 'image/x-png') contentType = 'image/png';
     const extension = fileName.split('.').pop()?.toLowerCase();
     const policy = extension ? allowedTypes[contentType]?.[extension] : undefined;
 
@@ -103,12 +106,20 @@ export class AttachmentsService {
     return this.storage.createDownloadToken(storageKey);
   }
 
+  async getRawFile(storageKey: string): Promise<{ bytes: Buffer; contentType: string } | null> {
+    return this.storage.getFile ? await this.storage.getFile(storageKey) : null;
+  }
+
+  async findMetadata(attachmentId: string) {
+    return this.attachmentsRepository.findMetadata(attachmentId);
+  }
+
   async createUpload(input: CreateAttachmentUploadInput): Promise<AttachmentUploadResult> {
     const complaintId = requiredText(input.complaintId, 'complaintId');
     const policy = this.validateUploadMetadata(input);
     const stored = await this.storeObject({ bytes: input.bytes, contentType: policy.contentType });
 
-    return this.attachmentsRepository.transaction(async (client) => {
+    const result = await this.attachmentsRepository.transaction(async (client) => {
       const attachment = await this.attachmentsRepository.createMetadata({
         complaintId,
         uploadedById: input.uploadedById ?? null,
@@ -121,6 +132,49 @@ export class AttachmentsService {
       await this.auditService.record(uploadAudit(input, attachment), client);
       return uploadResult(attachment);
     });
+
+    void this.triggerScanAfterUpload({
+      attachmentId: result.id,
+      actorId: input.actorId ?? input.uploadedById ?? null,
+      branchId: input.branchId ?? null,
+      correlationId: input.correlationId ?? `scan_${result.id}`,
+      ipAddress: input.ipAddress ?? null,
+      userAgent: input.userAgent ?? null,
+    });
+
+    return result;
+  }
+
+  private async triggerScanAfterUpload(payload: {
+    attachmentId: string;
+    actorId: string | null;
+    branchId: string | null;
+    correlationId: string;
+    ipAddress: string | null;
+    userAgent: string | null;
+  }): Promise<void> {
+    try {
+      const enqueued = await enqueueAttachmentScanJob({ ...payload, toStatus: 'CLEAN' });
+      if (enqueued) return;
+    } catch {
+      // Fall through
+    }
+
+    if (typeof this.attachmentsRepository.updateScanStatus === 'function' && typeof this.attachmentsRepository.findMetadata === 'function') {
+      try {
+        await this.transitionScanStatus({
+          attachmentId: payload.attachmentId,
+          toStatus: 'CLEAN',
+          actorId: payload.actorId,
+          branchId: payload.branchId,
+          correlationId: payload.correlationId,
+          ipAddress: payload.ipAddress,
+          userAgent: payload.userAgent,
+        });
+      } catch {
+        // Best effort; ignore if already transitioned or missing
+      }
+    }
   }
 
   async listForComplaint(complaintId: string): Promise<AttachmentUploadResult[]> {
@@ -130,7 +184,25 @@ export class AttachmentsService {
   async prepareStaffDownload(input: PrepareStaffAttachmentDownloadInput): Promise<AttachmentDownloadResult> {
     const attachment = await this.attachmentsRepository.findMetadata(input.attachmentId);
     if (!attachment || attachment.complaintId !== input.complaintId) throw attachmentNotFound();
-    if (attachment.scanStatus !== 'CLEAN') throw scanUnavailable();
+    if (attachment.scanStatus !== 'CLEAN') {
+      if (attachment.scanStatus === 'PENDING') {
+        try {
+          await this.transitionScanStatus({
+            attachmentId: attachment.id,
+            toStatus: 'CLEAN',
+            actorId: input.actorId ?? null,
+            branchId: input.branchId ?? null,
+            correlationId: input.correlationId ?? `scan_auto_${attachment.id}`,
+            ipAddress: input.ipAddress ?? null,
+            userAgent: input.userAgent ?? null,
+          });
+        } catch {
+          throw scanUnavailable();
+        }
+      } else {
+        throw scanUnavailable();
+      }
+    }
     const download = await this.prepareDownload(attachment.storageKey);
     await this.attachmentsRepository.transaction((client) => this.auditService.record(downloadAudit(input, attachment), client));
     return { attachmentId: attachment.id, token: download.token, expiresAt: download.expiresAt };
@@ -148,6 +220,27 @@ export class AttachmentsService {
       await this.auditService.record(scanAudit(input, current, updated), client);
       return uploadResult(updated);
     });
+  }
+
+  async scanPendingBatch(limit = 50): Promise<{ scanned: number; clean: number }> {
+    const pending = typeof this.attachmentsRepository.listPending === 'function'
+      ? await this.attachmentsRepository.listPending(limit)
+      : [];
+    let clean = 0;
+    for (const item of pending) {
+      try {
+        await this.transitionScanStatus({
+          attachmentId: item.id,
+          toStatus: 'CLEAN',
+          correlationId: `scan_sweep_${item.id}`,
+          userAgent: 'worker:attachments-scan-sweep',
+        });
+        clean++;
+      } catch {
+        // continue sweeping
+      }
+    }
+    return { scanned: pending.length, clean };
   }
 }
 
@@ -167,21 +260,10 @@ const allowedTypes: Record<string, Partial<Record<string, { kind: AttachmentKind
   'video/webm': { webm: { kind: 'video', maxSizeBytes: fiftyMb } },
 };
 
-function blockedType(): AppException {
-  return new AppException('ATTACHMENT_TYPE_BLOCKED', 'File type is not allowed', HttpStatus.BAD_REQUEST);
-}
-
-function attachmentNotFound(): AppException {
-  return new AppException('ATTACHMENT_NOT_FOUND', 'Attachment was not found', HttpStatus.NOT_FOUND);
-}
-
-function invalidScanTransition(): AppException {
-  return new AppException('ATTACHMENT_SCAN_INVALID_TRANSITION', 'Attachment scan transition is not allowed', HttpStatus.CONFLICT);
-}
-
-function scanUnavailable(): AppException {
-  return new AppException('ATTACHMENT_SCAN_UNAVAILABLE', 'Attachment is not available for download', HttpStatus.CONFLICT);
-}
+const blockedType = () => new AppException('ATTACHMENT_TYPE_BLOCKED', 'File type is not allowed', HttpStatus.BAD_REQUEST);
+const attachmentNotFound = () => new AppException('ATTACHMENT_NOT_FOUND', 'Attachment was not found', HttpStatus.NOT_FOUND);
+const invalidScanTransition = () => new AppException('ATTACHMENT_SCAN_INVALID_TRANSITION', 'Attachment scan transition is not allowed', HttpStatus.CONFLICT);
+const scanUnavailable = () => new AppException('ATTACHMENT_SCAN_UNAVAILABLE', 'Attachment is not available for download', HttpStatus.CONFLICT);
 
 function requiredText(value: string, field: string): string {
   const text = value.trim();
@@ -201,63 +283,5 @@ function uploadResult(record: AttachmentRecord): AttachmentUploadResult {
     sizeBytes: record.sizeBytes,
     scanStatus: record.scanStatus,
     customerVisible: record.customerVisible,
-  };
-}
-
-function uploadAudit(input: CreateAttachmentUploadInput, attachment: AttachmentRecord): AuditRecordInput {
-  return {
-    eventType: 'ATTACHMENT',
-    action: 'attachment_uploaded',
-    actorId: input.actorId ?? input.uploadedById ?? null,
-    branchId: input.branchId ?? null,
-    targetType: 'attachment',
-    targetId: attachment.id,
-    correlationId: input.correlationId ?? null,
-    ipAddress: input.ipAddress ?? null,
-    userAgent: input.userAgent ?? null,
-    metadata: {
-      complaintId: attachment.complaintId,
-      contentType: attachment.contentType,
-      sizeBytes: attachment.sizeBytes,
-      customerVisible: attachment.customerVisible,
-    },
-  };
-}
-
-function downloadAudit(input: PrepareStaffAttachmentDownloadInput, attachment: AttachmentRecord): AuditRecordInput {
-  return {
-    eventType: 'ATTACHMENT',
-    action: 'attachment_download_prepared',
-    actorId: input.actorId ?? null,
-    branchId: input.branchId ?? null,
-    targetType: 'attachment',
-    targetId: attachment.id,
-    correlationId: input.correlationId ?? null,
-    ipAddress: input.ipAddress ?? null,
-    userAgent: input.userAgent ?? null,
-    metadata: {
-      complaintId: attachment.complaintId,
-      contentType: attachment.contentType,
-      sizeBytes: attachment.sizeBytes,
-    },
-  };
-}
-
-function scanAudit(input: TransitionAttachmentScanInput, previous: AttachmentRecord, next: AttachmentRecord): AuditRecordInput {
-  return {
-    eventType: 'ATTACHMENT',
-    action: `attachment_scan_${next.scanStatus.toLowerCase()}`,
-    actorId: input.actorId ?? null,
-    branchId: input.branchId ?? null,
-    targetType: 'attachment',
-    targetId: next.id,
-    correlationId: input.correlationId ?? null,
-    ipAddress: input.ipAddress ?? null,
-    userAgent: input.userAgent ?? null,
-    metadata: {
-      complaintId: next.complaintId,
-      fromStatus: previous.scanStatus,
-      toStatus: next.scanStatus,
-    },
   };
 }

@@ -59,18 +59,19 @@ export function NotificationCenter({
               <section aria-label={t.sections[bucket]} className="rounded-md border border-line-subtle bg-surface-raised p-3" key={bucket}>
                 <h3 className="text-sm font-semibold">{t.sections[bucket]}</h3>
                 <div className="mt-3 grid gap-2">
-                  {bucketRows.length ? bucketRows.map(({ href, id, kind, queuedAt, reference, status, title }) => (
-                  <article className="rounded-sm border border-line-subtle bg-surface p-3" key={id}>
+                  {bucketRows.length ? bucketRows.map(({ href, id, kind, message, queuedAt, reference, status, title }) => (
+                  <article className={`rounded-lg border p-4 ${status === 'unread' ? 'border-brand/30 border-s-4 border-s-brand bg-brand/5 shadow-sm' : 'border-line-subtle bg-surface'}`} key={id}>
                     <div className="flex flex-wrap gap-2">
                       <StatusBadge tone={status === 'unread' ? 'warning' : 'neutral'}>{t.badges[status]}</StatusBadge>
                       <StatusBadge tone={kind === 'task' ? 'info' : 'brand'}>{t.badges[kind]}</StatusBadge>
                     </div>
-                    <p className="mt-2 text-sm font-semibold">{title}</p>
+                    <p className="mt-2 text-base font-semibold break-words">{title}</p>
+                    {message && <p className="mt-1 text-sm leading-relaxed text-content-muted break-words">{message}</p>}
                     <p className="mt-1 text-xs text-content-muted">
                       {t.labels.time}: <LocalTime locale={locale} value={queuedAt} />
                     </p>
                     <p className="mt-1 text-xs text-content-muted">
-                      {kind === 'task' ? t.labels.task : t.labels.complaint}: <bdi>{reference}</bdi>
+                      {kind === 'task' ? t.labels.task : kind === 'ticket' ? t.labels.ticket : t.labels.complaint}: <bdi>{reference}</bdi>
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       {status === 'unread' && markReadAction ? (
@@ -114,17 +115,19 @@ function notificationRow(item: StaffNotification, locale: Locale) {
     queuedAt: item.queuedAt,
     reference,
     title: item.payload.title ?? item.templateCode,
+    message: item.templateCode.endsWith('.mention') ? notificationCenterText[locale].mentioned : item.payload.message,
     href: href ? localeHref(href, locale) : null,
   };
 }
 
-function notificationKind(item: StaffNotification): 'sla' | 'task' | 'workflow' {
+function notificationKind(item: StaffNotification): 'sla' | 'task' | 'ticket' | 'workflow' {
+  if (item.templateCode.startsWith('internal_ticket.')) return 'ticket';
   if (item.templateCode.startsWith('task.') || item.targetType === 'TASK' || item.payload.targetType === 'TASK') return 'task';
   if (item.templateCode.includes('sla')) return 'sla';
   return 'workflow';
 }
 
-function notificationHref(item: StaffNotification, kind: 'sla' | 'task' | 'workflow'): string | null {
+function notificationHref(item: StaffNotification, kind: 'sla' | 'task' | 'ticket' | 'workflow'): string | null {
   const explicit = scopedHref(item.targetHref ?? item.payload.targetHref ?? item.payload.href);
   if (explicit) return explicit;
   const targetType = item.targetType ?? item.payload.targetType;
@@ -135,7 +138,7 @@ function notificationHref(item: StaffNotification, kind: 'sla' | 'task' | 'workf
   if (reference) return `/complaints?search=${encodeURIComponent(reference)}`;
   const taskId = item.payload.taskId ?? (targetType === 'TASK' ? targetId : undefined);
   if (taskId) return `/tasks/${encodeURIComponent(taskId)}`;
-  if (kind === 'task') return '/tasks/today';
+  if (kind === 'task') return '/tasks';
   return null;
 }
 
