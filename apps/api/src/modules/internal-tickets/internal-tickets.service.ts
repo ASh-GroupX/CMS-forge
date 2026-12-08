@@ -1105,19 +1105,72 @@ export class InternalTicketsService {
         data: { status: 'CLOSED' }
       });
 
-      if (dto.rating || dto.feedback) {
-        await tx.ticketRating.create({
-          data: {
-            ticketId,
-            managerId,
-            employeeId: existing.assignedEmployeeId!,
-            score: dto.rating || 0,
-            comment: dto.feedback || null
-          }
+      // A rating is tied to the officer who did the work. Skip it when the ticket
+      // has no assigned employee (e.g. team-handled) to avoid a null FK write, and
+      // upsert so re-approving a reopened ticket updates the existing rating instead
+      // of violating the unique ticketId constraint.
+      if ((dto.rating || dto.feedback) && existing.assignedEmployeeId) {
+        const ratingData = {
+          managerId,
+          employeeId: existing.assignedEmployeeId,
+          score: dto.rating || 0,
+          comment: dto.feedback || null,
+        };
+        await tx.ticketRating.upsert({
+          where: { ticketId },
+          create: { ticketId, ...ratingData },
+          update: ratingData,
         });
       }
 
       await this.logActivity(tx, ticketId, managerId, 'APPROVED_AND_CLOSED', dto);
+      return ticket;
+    });
+  }
+
+  async reopen(ticketId: string, actorId: string, principal?: any, reason?: string) {
+    return this.repository.transaction(async (tx) => {
+      const existing = await tx.internalTicket.findUnique({
+        where: { id: ticketId },
+        include: { requestedBy: true },
+      });
+      if (!existing) throw new NotFoundException('Ticket not found');
+
+      const reopenableStatuses: InternalTicketStatus[] = ['CLOSED', 'RESOLVED', 'REJECTED'];
+      if (!reopenableStatuses.includes(existing.status)) {
+        throw new BadRequestException('Only completed, resolved, or rejected tickets can be reopened');
+      }
+
+      if (principal && principal.roleCode !== 'ADMIN') {
+        const rule = await tx.userTicketRule.findUnique({ where: { userId: actorId } });
+        if (rule && !rule.canReopenTickets) {
+          throw new AppException('RBAC_FORBIDDEN', 'You are not permitted to reopen tickets', 403);
+        }
+        const isTargetDept = Boolean(principal.departmentId && principal.departmentId === existing.targetDepartmentId);
+        const isRequester = Boolean(principal.userId === existing.requestedById || (principal.departmentId && principal.departmentId === existing.requestedBy?.departmentId));
+        if (!isTargetDept && !isRequester) {
+          throw new AppException('RBAC_FORBIDDEN', 'Only the handling or requesting department can reopen this ticket', 403);
+        }
+      }
+
+      // Resume with the officer who owned it if there is one; otherwise hand it back
+      // to the target department queue. The rating stays as history and is refreshed
+      // on the next approval.
+      const nextStatus: InternalTicketStatus = existing.assignedEmployeeId ? 'IN_PROGRESS' : 'ASSIGNED';
+      const ticket = await tx.internalTicket.update({
+        where: { id: ticketId },
+        data: {
+          status: nextStatus,
+          closedAt: null,
+          resolvedAt: null,
+          ...(nextStatus === 'IN_PROGRESS' ? { inProgressAt: new Date() } : {}),
+        },
+      });
+
+      await this.logActivity(tx, ticketId, actorId, 'REOPENED', {
+        reason: reason || 'Ticket reopened for additional work',
+        previousStatus: existing.status,
+      });
       return ticket;
     });
   }

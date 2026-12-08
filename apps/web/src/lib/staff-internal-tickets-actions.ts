@@ -192,6 +192,22 @@ export async function approveTicket(ticketId: string, data: { rating?: number, f
   return res.json();
 }
 
+export async function reopenTicket(ticketId: string, reason?: string) {
+  const res = await fetch(`${API_BASE_URL}/internal-tickets/${ticketId}/reopen`, {
+    method: 'POST',
+    headers: await getAuthHeaders(),
+    body: JSON.stringify({ reason }),
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error?.message ?? body.message ?? 'Failed to reopen ticket');
+  }
+  revalidatePath(`/internal-tickets/${ticketId}`);
+  revalidatePath('/internal-tickets', 'layout');
+  return res.json();
+}
+
 export async function rejectTicket(ticketId: string, data: { rejectReasonId: string, rejectDetails?: string }) {
   const res = await fetch(`${API_BASE_URL}/internal-tickets/${ticketId}/reject`, {
     method: 'POST',
