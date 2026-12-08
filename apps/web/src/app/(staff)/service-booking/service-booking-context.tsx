@@ -13,6 +13,7 @@ import type {
 } from '../../../lib/staff-service-bookings-api';
 import { fetchServiceAppointments, fetchSlotAvailability } from '../../../lib/staff-service-bookings-api';
 import { serviceBookingWindow } from '../../../lib/service-booking-window';
+import { mergeAppointmentsById } from '../../../lib/service-booking-appointments';
 
 export type BranchOption = {
   id: string;
@@ -109,8 +110,10 @@ export function ServiceBookingProvider({
   const [prefillSlot, setPrefillSlot] = useState<{ branchId: string; bookingLaneId: string; date: string; time: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
+  // Every booking save revalidates the page, which hands us a fresh array. Merge instead of replacing so bookings
+  // created here or loaded for other months are not dropped.
   React.useEffect(() => {
-    setAppointments(initialAppointments);
+    setAppointments((current) => mergeAppointmentsById(current, initialAppointments));
   }, [initialAppointments]);
 
   React.useEffect(() => {
@@ -118,7 +121,7 @@ export function ServiceBookingProvider({
     if (loadedWindows.current.some((loaded) => loaded.fromDate <= window.fromDate && loaded.toDate >= window.toDate)) return;
     loadedWindows.current.push(window);
     void fetchServiceAppointments(window).then((rows) => {
-      setAppointments((current) => [...new Map([...current, ...rows].map((row) => [row.id, row])).values()]);
+      setAppointments((current) => mergeAppointmentsById(current, rows));
     }).catch(() => {
       loadedWindows.current = loadedWindows.current.filter((loaded) => loaded !== window);
     });
