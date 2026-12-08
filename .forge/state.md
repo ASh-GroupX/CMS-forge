@@ -1,10 +1,12 @@
 # Current State
-Date: 2026-12-03
-Status: Working Notes mentions release in progress; deployment authorized
-Risk: High (internal collaboration and production release)
+Date: 2026-12-06
+Status: Admin hub verified locally; country foundations in progress
+Risk: High (country isolation and super-admin authority)
 
-- Mention implementation and proof are complete; detailed evidence remains in evidence.md.
-- Current production includes 895d3e1, a Redis/BullMQ retention fix not yet in the working branch. Preserve it through a normal merge before release.
-- Release uses the existing GitHub production workflow with validation, pre-migration backup, container health and exact public revision checks.
-- No new schema migration or live business data mutation planned. Real mailbox delivery and authenticated staff UAT remain Not Run.
-- Existing untracked outputs/tmp/uploads are excluded from commits.
+- User confirmed ksa.cms.alobaidi-car.com and iraq.cms.alobaidi-car.com, fully separate tickets/users/roles/settings, country admins and one central super admin. Jordan migration deferred.
+- User accepted the existing VPS with CPU/memory limits. Hostinger DNS access verified read-only. Only the existing Jordan VPS is listed; SSH using an existing local identity succeeded. No DNS, server or production data mutations made.
+- Private GitHub repositories created: ASh-GroupX/CMS-Internal-KSA and CMS-Internal-Iraq; source population pending. Existing Git credential-manager authentication used without exposing credentials.
+- Categorized searchable EN/AR admin hub implemented on codex/country-cms-foundation. Passed: sequential web shell 259/259, typecheck, lint/boundaries, OpenAPI, 96 visual previews, 24 accessibility previews, 5 performance previews; hydrated EN/AR 1440/1280/1024/768/390 proof with search/empty/reset, keyboard, restricted-session links and axe. Screenshots inspected; fixed Arabic narrow-width text shrink.
+- Failed: default local production build crashed with V8/Turbopack out-of-memory while host free physical memory was under 400 MB. Initial parallel web tests also hit esbuild memory exhaustion; full sequential rerun Passed. No build pass claimed. Source staging/country CI will supply further proof.
+- Next: populate repositories without credentials/uploads/production data or Jordan auto-deploy; implement and verify reduced internal-only runtime, clean country bootstrap, bounded Compose resources, central super-admin trust. No country launch or phase acceptance claimed.
+- Existing outputs/tmp/uploads remain untouched and excluded.

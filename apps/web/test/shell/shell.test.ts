@@ -2191,11 +2191,12 @@ test('Arabic admin branches departments keeps RTL localized labels', async () =>
 });
 
 test('admin overview route renders localized workspace hub without preview controls', async () => {
-  const english = renderToStaticMarkup(await AdminPage({ searchParams: Promise.resolve({ locale: 'en' }) }));
-  const arabic = renderToStaticMarkup(await AdminPage({ searchParams: Promise.resolve({ locale: 'ar' }) }));
+  const session = { cookieHeader: 'cms_staff_session=hub-test', fetchImpl: adminHubSessionFetch };
+  const english = renderToStaticMarkup(await AdminPage({ ...session, searchParams: Promise.resolve({ locale: 'en' }) }));
+  const arabic = renderToStaticMarkup(await AdminPage({ ...session, searchParams: Promise.resolve({ locale: 'ar' }) }));
 
   assert.match(english, /dir="ltr"/);
-  assert.match(english, /Admin hub/);
+  assert.match(english, /Administration/);
   assert.match(english, /Users/);
   assert.match(english, /Roles and permissions/);
   assert.match(english, /Branches and departments/);
@@ -2215,6 +2216,7 @@ test('admin overview route is a hub and does not fetch workspace data', async ()
   const calls: Array<{ input: string | URL | Request; init?: RequestInit }> = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     calls.push({ input, init });
+    if (String(input).endsWith('/auth/me')) return adminHubSessionFetch(input, init);
     if (String(input).endsWith('/admin/users')) {
       return jsonResponse({
         users: [],
@@ -2243,8 +2245,9 @@ test('admin overview route is a hub and does not fetch workspace data', async ()
     }),
   );
 
-  assert.equal(calls.length, 0);
-  assert.match(html, /Choose one workspace/);
+  assert.equal(calls.length, 1);
+  assert.ok(String(calls[0]!.input).endsWith('/auth/me'));
+  assert.match(html, /Internal ticket configuration/);
   assert.match(html, /Open workspace/);
   assert.doesNotMatch(html, /Main Branch|Vehicle issue|Engine noise/);
   assert.doesNotMatch(html, /disabled=""/);
@@ -2253,10 +2256,16 @@ test('admin overview route is a hub and does not fetch workspace data', async ()
 test('admin overview route does not render disabled preview action buttons', async () => {
   const html = renderToStaticMarkup(await AdminPage({ searchParams: Promise.resolve({ locale: 'en', admin: 'conflict' }) }));
 
-  assert.match(html, /Admin hub/);
+  assert.match(html, /Administration/);
+  assert.doesNotMatch(html, /href=/);
   assert.doesNotMatch(html, /Confirm deactivate/);
   assert.doesNotMatch(html, /disabled=""/);
 });
+
+const adminHubSessionFetch: typeof fetch = async () => jsonResponse({ user: {
+  sessionId: 'hub-session', userId: 'hub-admin', email: null, nameEn: 'Admin', nameAr: 'الإدارة',
+  roleCode: 'ADMIN', permissions: [], branchId: null,
+} });
 
 test('admin branches route renders real master data labels', async () => {
   const fetchImpl: typeof fetch = async () => jsonResponse({

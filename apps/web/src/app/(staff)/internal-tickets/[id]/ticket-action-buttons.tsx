@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { UserPlus, Send, X, Trash2 } from 'lucide-react';
+import { UserPlus, Send, X, Trash2, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
-import { transferTicket, assignTicket, acceptTicket, waitTicket, approveTicket, rejectTicket, resolveTicket, approveRequestTicket, assignToTeamTicket, deleteTicketAction, resubmitTicket } from '../../../../lib/staff-internal-tickets-actions';
+import { transferTicket, assignTicket, acceptTicket, waitTicket, approveTicket, rejectTicket, resolveTicket, approveRequestTicket, assignToTeamTicket, deleteTicketAction, resubmitTicket, reopenTicket } from '../../../../lib/staff-internal-tickets-actions';
 import { useRouter } from 'next/navigation';
 
 export function TicketActionButtons({ 
@@ -27,6 +27,8 @@ export function TicketActionButtons({
   const [isRejectOpen, setIsRejectOpen] = useState(false);
   const [isApproveOpen, setIsApproveOpen] = useState(false);
   const [isResubmitOpen, setIsResubmitOpen] = useState(false);
+  const [isReopenOpen, setIsReopenOpen] = useState(false);
+  const [reopenReason, setReopenReason] = useState('');
   const [loading, setLoading] = useState(false);
 
   // Transfer form state
@@ -186,6 +188,22 @@ export function TicketActionButtons({
     }
   };
 
+  const handleReopen = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      await reopenTicket(ticketId, reopenReason);
+      toast.success(isAr ? 'تم إعادة فتح التذكرة' : 'Ticket reopened');
+      setIsReopenOpen(false);
+      setReopenReason('');
+      router.refresh();
+    } catch (err: any) {
+      toast.error(err.message || (isAr ? 'تعذر إعادة فتح التذكرة' : 'Failed to reopen ticket'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // RBAC checks
   const isManager = Boolean(principal?.permissions?.includes('TICKET_VIEW_DEPARTMENT'));
   const isAssignedOfficer = principal?.userId === ticket.assignedEmployeeId;
@@ -333,6 +351,13 @@ export function TicketActionButtons({
               Approve
             </button>
           </>
+        )}
+
+        {/* Reopen a completed (closed & rated) ticket when a problem resurfaces */}
+        {((isManager && (isTargetDepartment || isRequester)) || isAdmin || isRequester) && ticket.status === 'CLOSED' && (
+          <button onClick={() => setIsReopenOpen(true)} className="flex items-center gap-1.5 rounded-lg border border-brand text-brand px-3 py-1.5 text-sm font-bold hover:bg-brand/10">
+            <RotateCcw className="size-4" /> {isAr ? 'إعادة فتح' : 'Reopen'}
+          </button>
         )}
       </div>
 
@@ -637,6 +662,44 @@ export function TicketActionButtons({
                 </button>
                 <button type="submit" disabled={loading} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-50">
                   {loading ? 'Resubmitting...' : 'Resubmit'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Reopen Dialog */}
+      {isReopenOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-surface p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-xl font-bold text-content-strong">{isAr ? 'إعادة فتح التذكرة' : 'Reopen Ticket'}</h2>
+              <button onClick={() => setIsReopenOpen(false)} className="rounded-md p-1 hover:bg-surface-canvas"><X className="size-5" /></button>
+            </div>
+            <form onSubmit={handleReopen} className="flex flex-col gap-4">
+              <p className="text-sm text-content-muted">
+                {isAr
+                  ? 'سيتم إعادة التذكرة إلى العمل مرة أخرى مع الاحتفاظ بسجلها وتقييمها السابق.'
+                  : 'This returns the ticket to active work while keeping its history and previous rating.'}
+              </p>
+              <div>
+                <label className="mb-1 block text-sm font-semibold text-content-strong">{isAr ? 'سبب إعادة الفتح (اختياري)' : 'Reason for Reopening (Optional)'}</label>
+                <textarea
+                  className="w-full rounded-lg border border-line-subtle bg-surface-canvas px-3 py-2 outline-none focus:border-brand"
+                  rows={3}
+                  placeholder={isAr ? 'لماذا تحتاج هذه التذكرة إلى العمل مجددًا؟' : 'Why does this ticket need more work?'}
+                  value={reopenReason}
+                  onChange={(e) => setReopenReason(e.target.value)}
+                  disabled={loading}
+                />
+              </div>
+              <div className="mt-2 flex justify-end gap-3">
+                <button type="button" onClick={() => setIsReopenOpen(false)} className="rounded-lg px-4 py-2 text-sm font-semibold text-content-strong hover:bg-surface-canvas" disabled={loading}>
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button type="submit" disabled={loading} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-hover disabled:opacity-50">
+                  {loading ? (isAr ? 'جارٍ إعادة الفتح...' : 'Reopening...') : (isAr ? 'إعادة فتح' : 'Reopen')}
                 </button>
               </div>
             </form>

@@ -201,6 +201,12 @@ export class InternalTicketsController {
     return this.service.approveRequest(id, managerId);
   }
 
+  @Post(':id/reopen')
+  async reopen(@Param('id') id: string, @Body() dto: { reason?: string }, @Req() req: AuthenticatedRequest) {
+    const userId = req.principal!.userId;
+    return this.service.reopen(id, userId, req.principal, dto?.reason);
+  }
+
   @Post(':id/resubmit')
   async resubmit(@Param('id') id: string, @Body() dto: { reason?: string }, @Req() req: AuthenticatedRequest) {
     const userId = req.principal!.userId;

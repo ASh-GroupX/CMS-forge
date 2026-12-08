@@ -180,6 +180,114 @@ test('ticket attachment storage finishes before opening the database transaction
   assert.equal(metadata.ticketId, 'ticket-1');
 });
 
+test('approve skips the rating write when the ticket has no assigned employee', async () => {
+  let ratingWrites = 0;
+  let closedStatus: string | undefined;
+  const tx = {
+    internalTicket: {
+      findUnique: async () => ({ id: 'ticket-1', assignedEmployeeId: null, targetDepartmentId: 'department-1', requestedById: 'manager-1', requestedBy: { departmentId: 'department-1' } }),
+      update: async ({ data }: any) => { closedStatus = data.status; return { id: 'ticket-1', status: data.status }; },
+    },
+    ticketRating: { upsert: async () => { ratingWrites++; return {}; } },
+    ticketActivity: { create: async () => ({}) },
+  };
+  const service = new InternalTicketsService({ transaction: async (work: any) => work(tx) } as any, null as any, null as any);
+
+  const result = await service.approve('ticket-1', 'manager-1', { rating: 5 }, { roleCode: 'ADMIN', userId: 'manager-1' });
+
+  assert.equal(closedStatus, 'CLOSED');
+  assert.equal(ratingWrites, 0);
+  assert.equal(result.status, 'CLOSED');
+});
+
+test('approve upserts the rating so re-approving a reopened ticket does not conflict', async () => {
+  let upsertArgs: any;
+  const tx = {
+    internalTicket: {
+      findUnique: async () => ({ id: 'ticket-1', assignedEmployeeId: 'officer-2', targetDepartmentId: 'department-1', requestedById: 'manager-1', requestedBy: { departmentId: 'department-1' } }),
+      update: async () => ({ id: 'ticket-1', status: 'CLOSED' }),
+    },
+    ticketRating: { upsert: async (args: any) => { upsertArgs = args; return {}; } },
+    ticketActivity: { create: async () => ({}) },
+  };
+  const service = new InternalTicketsService({ transaction: async (work: any) => work(tx) } as any, null as any, null as any);
+
+  await service.approve('ticket-1', 'manager-1', { rating: 4, feedback: 'Good' }, { roleCode: 'ADMIN', userId: 'manager-1' });
+
+  assert.deepEqual(upsertArgs.where, { ticketId: 'ticket-1' });
+  assert.equal(upsertArgs.create.employeeId, 'officer-2');
+  assert.equal(upsertArgs.update.score, 4);
+});
+
+test('reopen returns a closed ticket to active work and records a REOPENED activity', async () => {
+  let activity: any;
+  let updateData: any;
+  const tx = {
+    internalTicket: {
+      findUnique: async () => ({ id: 'ticket-1', status: 'CLOSED', assignedEmployeeId: 'officer-2', targetDepartmentId: 'department-1', requestedById: 'manager-1', requestedBy: { departmentId: 'department-1' } }),
+      update: async ({ data }: any) => { updateData = data; return { id: 'ticket-1', status: data.status }; },
+    },
+    userTicketRule: { findUnique: async () => ({ canReopenTickets: true }) },
+    ticketActivity: { create: async ({ data }: any) => { activity = data; } },
+  };
+  const service = new InternalTicketsService({ transaction: async (work: any) => work(tx) } as any, null as any, null as any);
+
+  const result = await service.reopen('ticket-1', 'manager-1', { roleCode: 'INTERNAL_MANAGER', userId: 'manager-1', departmentId: 'department-1' }, 'Customer reported it again');
+
+  assert.equal(result.status, 'IN_PROGRESS');
+  assert.equal(updateData.closedAt, null);
+  assert.equal(updateData.resolvedAt, null);
+  assert.equal(activity.action, 'REOPENED');
+  assert.equal(activity.details.previousStatus, 'CLOSED');
+  assert.equal(activity.details.reason, 'Customer reported it again');
+});
+
+test('reopen hands a team ticket back to the department queue when no officer owns it', async () => {
+  let updateData: any;
+  const tx = {
+    internalTicket: {
+      findUnique: async () => ({ id: 'ticket-1', status: 'CLOSED', assignedEmployeeId: null, targetDepartmentId: 'department-1', requestedById: 'manager-1', requestedBy: { departmentId: 'department-1' } }),
+      update: async ({ data }: any) => { updateData = data; return { id: 'ticket-1', status: data.status }; },
+    },
+    userTicketRule: { findUnique: async () => null },
+    ticketActivity: { create: async () => ({}) },
+  };
+  const service = new InternalTicketsService({ transaction: async (work: any) => work(tx) } as any, null as any, null as any);
+
+  const result = await service.reopen('ticket-1', 'manager-1', { roleCode: 'INTERNAL_MANAGER', userId: 'manager-1', departmentId: 'department-1' });
+
+  assert.equal(result.status, 'ASSIGNED');
+  assert.equal(updateData.inProgressAt, undefined);
+});
+
+test('reopen rejects a ticket that is not completed, resolved, or rejected', async () => {
+  const tx = {
+    internalTicket: { findUnique: async () => ({ id: 'ticket-1', status: 'IN_PROGRESS', targetDepartmentId: 'department-1', requestedBy: {} }) },
+    userTicketRule: { findUnique: async () => null },
+    ticketActivity: { create: async () => ({}) },
+  };
+  const service = new InternalTicketsService({ transaction: async (work: any) => work(tx) } as any, null as any, null as any);
+
+  await assert.rejects(
+    service.reopen('ticket-1', 'manager-1', { roleCode: 'ADMIN', userId: 'manager-1' }),
+    (error: any) => error?.message?.includes('reopened'),
+  );
+});
+
+test('reopen is forbidden when the user rule disallows it', async () => {
+  const tx = {
+    internalTicket: { findUnique: async () => ({ id: 'ticket-1', status: 'CLOSED', targetDepartmentId: 'department-1', requestedById: 'manager-1', requestedBy: { departmentId: 'department-1' } }) },
+    userTicketRule: { findUnique: async () => ({ canReopenTickets: false }) },
+    ticketActivity: { create: async () => ({}) },
+  };
+  const service = new InternalTicketsService({ transaction: async (work: any) => work(tx) } as any, null as any, null as any);
+
+  await assert.rejects(
+    service.reopen('ticket-1', 'officer-1', { roleCode: 'INTERNAL_OFFICER', userId: 'officer-1', departmentId: 'department-1' }),
+    (error: any) => error instanceof AppException && error.code === 'RBAC_FORBIDDEN',
+  );
+});
+
 test('simultaneous ticket replay resolves the saved row after a unique ID conflict', async () => {
   const requestId = '33333333-3333-4333-8333-333333333333';
   let lookups = 0;
