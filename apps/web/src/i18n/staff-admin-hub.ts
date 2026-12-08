@@ -6,6 +6,11 @@ const en = {
   search: 'Find a setting',
   searchHint: 'Search users, permissions, approvals, routing…',
   clear: 'Clear search',
+  resultCount: (count: number) => `${count} ${count === 1 ? 'workspace' : 'workspaces'} shown`,
+  loading: 'Loading administration',
+  unavailableTitle: 'Administration could not load',
+  unavailableBody: 'We could not confirm your session. Try again in a moment; no settings were changed.',
+  retry: 'Try again',
   noResults: 'No settings match your search. Try another term or clear the search.',
   noAccess: 'No administrative settings are assigned to your account. Contact your administrator to request access.',
   accessNote: 'Only settings available to your account appear here. Permissions are checked by the server when you make changes.',
@@ -36,6 +41,9 @@ const en = {
     portalIntake: ['QR complaint intake', 'Configure defaults, the redirect team and customer QR code.'],
     apiKeys: ['External Data API', 'Create and revoke keys for customer, complaint, task, and appointment data.'],
   },
+  children: {
+    portalFields: ['QR complaint fields', 'Choose which details customers must provide on the QR complaint form.'],
+  },
 };
 
 export const adminHubText: Record<Locale, typeof en> = {
@@ -47,6 +55,11 @@ export const adminHubText: Record<Locale, typeof en> = {
     search: 'البحث عن إعداد',
     searchHint: 'ابحث عن المستخدمين أو الصلاحيات أو الموافقات أو التوجيه…',
     clear: 'مسح البحث',
+    resultCount: (count: number) => `${new Intl.NumberFormat('ar').format(count)} مساحة عمل معروضة`,
+    loading: 'جارٍ تحميل الإدارة',
+    unavailableTitle: 'تعذر تحميل الإدارة',
+    unavailableBody: 'تعذر التحقق من جلسة العمل. حاول مرة أخرى بعد قليل؛ لم يتم تغيير أي إعداد.',
+    retry: 'إعادة المحاولة',
     noResults: 'لا توجد إعدادات مطابقة. جرّب كلمة أخرى أو امسح البحث.',
     noAccess: 'لا توجد إعدادات إدارية مخصصة لحسابك. تواصل مع مسؤول النظام لطلب الصلاحية.',
     accessNote: 'تظهر الإعدادات المتاحة لحسابك فقط. يتحقق الخادم من الصلاحيات عند إجراء التغييرات.',
@@ -75,6 +88,9 @@ export const adminHubText: Record<Locale, typeof en> = {
       bookingSettings: ['إعدادات حجز الصيانة', 'إدارة ساعات عمل الفروع، الحد الأقصى للمواعيد اليومية والساعية، وموديلات السيارات وأنواع الصيانة.'],
       portalIntake: ['استقبال شكاوى QR', 'إعداد الفرع الافتراضي وفريق التوجيه ورمز العملاء.'],
       apiKeys: ['واجهة بيانات النظام', 'إنشاء وإيقاف مفاتيح بيانات العملاء والشكاوى والمهام والمواعيد.'],
+    },
+    children: {
+      portalFields: ['حقول شكوى رمز QR', 'حدد البيانات التي يجب على العميل تقديمها في نموذج شكوى QR.'],
     },
   },
 };

@@ -1,8 +1,7 @@
-import React from 'react';
-import { AdminHub } from '../../../components/admin-hub';
+import React, { Suspense } from 'react';
+import { AdminHubContent } from '../../../components/admin-hub/content';
+import { AdminHubSkeleton } from '../../../components/admin-hub/skeleton';
 import { resolveLocale } from '../../../i18n/staff-shell';
-import { adminHubWorkspaces } from '../../../lib/admin-hub-catalog';
-import { getStaffSessionPrincipal } from '../../../lib/staff-session-api';
 
 type SearchParams = { locale?: string | string[] };
 
@@ -13,6 +12,7 @@ export default async function AdminPage({ searchParams, cookieHeader, fetchImpl 
 }) {
   const params = await searchParams;
   const locale = resolveLocale(Array.isArray(params?.locale) ? params.locale[0] : params?.locale);
-  const principal = await getStaffSessionPrincipal({ ...(cookieHeader === undefined ? {} : { cookieHeader }), ...(fetchImpl ? { fetchImpl } : {}) });
-  return <AdminHub locale={locale} workspaces={adminHubWorkspaces(principal)} />;
+  return <Suspense fallback={<AdminHubSkeleton locale={locale} />}>
+    <AdminHubContent locale={locale} {...(cookieHeader === undefined ? {} : { cookieHeader })} {...(fetchImpl ? { fetchImpl } : {})} />
+  </Suspense>;
 }

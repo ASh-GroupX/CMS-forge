@@ -1,4 +1,4 @@
-import { ADMIN_SECTIONS, canAccessAdminSection } from './staff-nav-rules';
+import { ADMIN_SECTIONS, canAccessAdminSection, canManagePortalIntake } from './staff-nav-rules';
 import type { StaffSessionPrincipal } from './staff-session-api';
 
 export const ADMIN_GROUPS = {
@@ -21,12 +21,22 @@ const sectionKeys: Record<AdminWorkspaceKey, string> = {
   bookingSettings: 'admin:booking-settings', portalIntake: 'admin:portal-intake',
 };
 
+export type AdminHubChild = { key: 'portalFields'; href: string };
+
+// Sub-pages reachable from a parent tile. Visibility mirrors each page's own check.
+const childLinks: Partial<Record<AdminWorkspaceKey, (principal: StaffSessionPrincipal) => AdminHubChild[]>> = {
+  portalIntake: (principal) => canManagePortalIntake(principal.roleCode, principal.viewMode, principal.allowedNavKeys)
+    ? [{ key: 'portalFields', href: '/admin/portal-intake/fields' }]
+    : [],
+};
+
 export function adminHubWorkspaces(principal: StaffSessionPrincipal | null) {
   if (!principal) return [];
   return Object.entries(ADMIN_GROUPS).flatMap(([group, keys]) => keys.flatMap((key) => {
     const section = ADMIN_SECTIONS.find(({ key: sectionKey }) => sectionKey === sectionKeys[key]);
     if (!section || !canAccessAdminSection(section.key, principal.allowedNavKeys, principal.permissions, principal.roleCode, principal.viewMode)) return [];
-    return [{ key, group: group as AdminGroupKey, href: section.path }];
+    const children = childLinks[key]?.(principal) ?? [];
+    return [{ key, group: group as AdminGroupKey, href: section.path, children }];
   }));
 }
 

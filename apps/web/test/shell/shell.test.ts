@@ -18,6 +18,7 @@ import NewComplaintPage from '../../src/app/(staff)/complaints/new/page';
 import ComplaintDetailPage from '../../src/app/(staff)/complaints/[id]/page';
 import AuditPage from '../../src/app/(staff)/audit/page';
 import AdminPage from '../../src/app/(staff)/admin/page';
+import { AdminHubContent } from '../../src/components/admin-hub/content';
 import AdminBranchesPage from '../../src/app/(staff)/admin/branches/page';
 import AdminCategoriesPage from '../../src/app/(staff)/admin/categories/page';
 import AdminNotificationTemplatesPage from '../../src/app/(staff)/admin/notification-templates/page';
@@ -2190,10 +2191,17 @@ test('Arabic admin branches departments keeps RTL localized labels', async () =>
   assert.ok(html.includes(adminBranchesText.ar.actions.create));
 });
 
+// The admin page wraps the session-dependent hub in Suspense; resolve that boundary the way the server does.
+async function renderAdminPage(props: Parameters<typeof AdminPage>[0]): Promise<string> {
+  const page = await AdminPage(props);
+  const content = page.props.children as React.ReactElement<Parameters<typeof AdminHubContent>[0]>;
+  return renderToStaticMarkup(await AdminHubContent(content.props));
+}
+
 test('admin overview route renders localized workspace hub without preview controls', async () => {
   const session = { cookieHeader: 'cms_staff_session=hub-test', fetchImpl: adminHubSessionFetch };
-  const english = renderToStaticMarkup(await AdminPage({ ...session, searchParams: Promise.resolve({ locale: 'en' }) }));
-  const arabic = renderToStaticMarkup(await AdminPage({ ...session, searchParams: Promise.resolve({ locale: 'ar' }) }));
+  const english = await renderAdminPage({ ...session, searchParams: Promise.resolve({ locale: 'en' }) });
+  const arabic = await renderAdminPage({ ...session, searchParams: Promise.resolve({ locale: 'ar' }) });
 
   assert.match(english, /dir="ltr"/);
   assert.match(english, /Administration/);
@@ -2237,13 +2245,11 @@ test('admin overview route is a hub and does not fetch workspace data', async ()
     return jsonResponse({});
   };
 
-  const html = renderToStaticMarkup(
-    await AdminPage({
-      cookieHeader: 'cms_staff_session=raw-session',
-      fetchImpl,
-      searchParams: Promise.resolve({ locale: 'en' }),
-    }),
-  );
+  const html = await renderAdminPage({
+    cookieHeader: 'cms_staff_session=raw-session',
+    fetchImpl,
+    searchParams: Promise.resolve({ locale: 'en' }),
+  });
 
   assert.equal(calls.length, 1);
   assert.ok(String(calls[0]!.input).endsWith('/auth/me'));
@@ -2254,7 +2260,7 @@ test('admin overview route is a hub and does not fetch workspace data', async ()
 });
 
 test('admin overview route does not render disabled preview action buttons', async () => {
-  const html = renderToStaticMarkup(await AdminPage({ searchParams: Promise.resolve({ locale: 'en', admin: 'conflict' }) }));
+  const html = await renderAdminPage({ searchParams: Promise.resolve({ locale: 'en', admin: 'conflict' }) });
 
   assert.match(html, /Administration/);
   assert.doesNotMatch(html, /href=/);

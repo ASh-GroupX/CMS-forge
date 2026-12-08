@@ -21,28 +21,43 @@ type AuthMeResponse = { user?: Partial<StaffSessionPrincipal> };
 
 const STAFF_SESSION_COOKIE = 'cms_staff_session';
 
-export async function getStaffSessionPrincipal({
-  apiUrl = process.env.API_URL ?? 'http://localhost:3000',
-  cookieHeader,
-  fetchImpl = fetch,
-}: {
+export type StaffSessionOptions = {
   apiUrl?: string;
   cookieHeader?: string;
   fetchImpl?: typeof fetch;
-} = {}): Promise<StaffSessionPrincipal | null> {
+};
+
+export type StaffSessionState =
+  | { status: 'signed-in'; principal: StaffSessionPrincipal }
+  | { status: 'signed-out' }
+  | { status: 'unavailable' };
+
+// Distinguishes "not signed in" from "could not check the session", so pages can show an error instead of an empty state.
+export async function getStaffSessionState({
+  apiUrl = process.env.API_URL ?? 'http://localhost:3000',
+  cookieHeader,
+  fetchImpl = fetch,
+}: StaffSessionOptions = {}): Promise<StaffSessionState> {
   const cookies = cookieHeader ?? await incomingCookieHeader();
-  if (!hasStaffSessionCookie(cookies)) return null;
+  if (!hasStaffSessionCookie(cookies)) return { status: 'signed-out' };
 
   try {
     const response = await fetchImpl(new URL('/auth/me', apiUrl), {
       cache: 'no-store',
       headers: { Accept: 'application/json', cookie: cookies },
     });
-    if (!response.ok) return null;
-    return principalFrom((await response.json()) as AuthMeResponse);
+    if (response.status === 401 || response.status === 403) return { status: 'signed-out' };
+    if (!response.ok) return { status: 'unavailable' };
+    const principal = principalFrom((await response.json()) as AuthMeResponse);
+    return principal ? { status: 'signed-in', principal } : { status: 'unavailable' };
   } catch {
-    return null;
+    return { status: 'unavailable' };
   }
+}
+
+export async function getStaffSessionPrincipal(options: StaffSessionOptions = {}): Promise<StaffSessionPrincipal | null> {
+  const state = await getStaffSessionState(options);
+  return state.status === 'signed-in' ? state.principal : null;
 }
 
 function hasStaffSessionCookie(cookieHeader: string): boolean {
