@@ -22,7 +22,7 @@ export const ticketReferenceFieldText = {
     emptyRootCauses: 'No root causes are set up for CRM complaints yet.',
     editTitle: 'Department details', editHint: 'Managers of the receiving department can complete or correct these details at any time, for example after calling the customer.',
     edit: 'Edit details', save: 'Save details', saving: 'Saving…', cancel: 'Cancel', saved: 'Details saved.',
-    failed: 'Could not save the details. Try again.', phoneLocked: 'Phone numbers stay as entered on the ticket.',
+    failed: 'Could not save the details. Try again.',
     yes: 'Yes', no: 'No', choose: 'Select an option…',
   },
   ar: {
@@ -31,7 +31,7 @@ export const ticketReferenceFieldText = {
     emptyRootCauses: 'لا توجد أسباب جذرية لشكاوى CRM بعد.',
     editTitle: 'بيانات القسم', editHint: 'يمكن لمديري القسم المستلم إكمال هذه البيانات أو تصحيحها في أي وقت، مثلًا بعد الاتصال بالعميل.',
     edit: 'تعديل البيانات', save: 'حفظ البيانات', saving: 'جارٍ الحفظ…', cancel: 'إلغاء', saved: 'تم حفظ البيانات.',
-    failed: 'تعذر حفظ البيانات. حاول مرة أخرى.', phoneLocked: 'تبقى أرقام الهواتف كما أُدخلت في التذكرة.',
+    failed: 'تعذر حفظ البيانات. حاول مرة أخرى.',
     yes: 'نعم', no: 'لا', choose: 'اختر خياراً…',
   },
 } as const;

@@ -21,7 +21,7 @@ const manager = { userId: 'mgr-1', roleCode: 'CUSTOM_MANAGER', departmentId: CAR
 const officer = { userId: 'off-1', roleCode: 'INTERNAL_OFFICER', departmentId: CARE, permissions: [] as string[] };
 
 function fakeTx(ticket: any = { id: 't-1', targetDepartmentId: CARE, customFields: { phone: '+962790000000', notes: 'from officer' } }) {
-  const writes = { updates: [] as any[], activities: [] as any[], audits: [] as any[], carQueries: [] as any[], causeQueries: [] as any[] };
+  const writes = { updates: [] as any[], activities: [] as any[], audits: [] as any[], phones: [] as any[], carQueries: [] as any[], causeQueries: [] as any[] };
   const tx: any = {
     serviceCarModel: { findMany: async (query: any) => { writes.carQueries.push(query); return cars; } },
     complaintRootCause: { findMany: async (query: any) => { writes.causeQueries.push(query); return causes; } },
@@ -32,6 +32,10 @@ function fakeTx(ticket: any = { id: 't-1', targetDepartmentId: CARE, customField
     departmentTicketCustomField: { findMany: async ({ where }: any) => fields.filter(item => item.departmentId === where.departmentId && item.isActive) },
     ticketActivity: { create: async ({ data }: any) => { writes.activities.push(data); } },
     auditLog: { create: async ({ data }: any) => { writes.audits.push(data); } },
+    ticketCustomerPhone: {
+      upsert: async (input: any) => { writes.phones.push(['upsert', input.create.phone]); },
+      deleteMany: async () => { writes.phones.push(['delete']); },
+    },
   };
   return { tx, writes };
 }
@@ -67,12 +71,24 @@ test('receiving department manager can fill in car and root cause on a ticket cr
   assert.deepEqual(saved.car, cars[1]);
   assert.deepEqual(saved.cause, causes[0]);
   assert.equal(saved.km, 12000);
-  assert.equal(saved.phone, '+962790000000', 'phone value is untouched');
+  assert.equal(saved.phone, '+962790000000', 'phone value is untouched when not submitted');
   assert.equal(saved.notes, 'from officer', 'fields not submitted are untouched');
   assert.equal(writes.activities[0].action, 'CUSTOM_FIELDS_UPDATED');
   assert.equal(writes.activities[0].actorId, 'mgr-1');
   assert.equal(writes.audits[0].action, 'internal_ticket_fields_update');
   assert.deepEqual(writes.audits[0].metadata.fieldIds.sort(), ['car', 'cause', 'channel', 'km']);
+});
+
+test('manager can add or correct the customer phone number and the phone lookup stays in step', async () => {
+  const { tx, writes } = fakeTx();
+  const result = await updateTicketFieldValues(tx, manager, 't-1', { phone: '0791401860' });
+  assert.equal(result.changed, 1);
+  assert.equal(writes.updates[0].customFields.phone, '+962791401860');
+  assert.deepEqual(writes.phones, [['upsert', '+962791401860']]);
+  const cleared = fakeTx();
+  await updateTicketFieldValues(cleared.tx, manager, 't-1', { phone: '' });
+  assert.ok(!('phone' in cleared.writes.updates[0].customFields));
+  assert.deepEqual(cleared.writes.phones, [['delete']]);
 });
 
 test('manager can clear optional details and an unchanged save writes nothing', async () => {
@@ -94,9 +110,9 @@ test('officers, other-department managers and unknown tickets are denied; admins
   assert.equal(canEditTicketFields({ userId: 'x', roleCode: 'CUSTOM', departmentId: null, permissions: ['TICKET_VIEW_DEPARTMENT'] }, { targetDepartmentId: CARE }), false);
 });
 
-test('edits are validated: phone fields locked, unknown fields, list values, required fields and bad payloads rejected', async () => {
+test('edits are validated: bad phone numbers, unknown fields, list values, required fields and bad payloads rejected', async () => {
   const cases: Array<[unknown, string]> = [
-    [{ phone: '0790000001' }, 'VALIDATION_FAILED'], [{ someoneElsesField: 'x' }, 'VALIDATION_FAILED'],
+    [{ phone: '0710000000' }, 'VALIDATION_FAILED'], [{ someoneElsesField: 'x' }, 'VALIDATION_FAILED'],
     [{ channel: 'Email' }, 'VALIDATION_FAILED'], [{ car: 'car-made-up' }, 'VALIDATION_FAILED'],
     [{ km: 'lots' }, 'VALIDATION_FAILED'], [['car'], 'VALIDATION_FAILED'], [null, 'VALIDATION_FAILED'],
   ];
@@ -143,6 +159,6 @@ test('HTTP edit route requires a session and CSRF token and ignores role or depa
     const allowed = await send('manager-session', csrf, { values: { car: 'car-kicks', cause: 'rc-parts' } });
     assert.equal(allowed.status, 200);
     assert.equal((await allowed.json()).changed, 2);
-    assert.equal((await send('manager-session', csrf, { values: { phone: '0790000001' } })).status, 400);
+    assert.equal((await send('manager-session', csrf, { values: { phone: '0710000000' } })).status, 400);
   } finally { await app.close(); }
 });

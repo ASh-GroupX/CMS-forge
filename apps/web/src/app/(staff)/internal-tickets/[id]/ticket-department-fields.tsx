@@ -20,7 +20,7 @@ export function TicketDepartmentFields({ ticketId, isAr, canEdit, fields, values
   const t = ticketReferenceFieldText[isAr ? 'ar' : 'en'];
   const router = useRouter();
   const shown = visibleTicketFields(fields, values);
-  const editable = fields.filter((field) => field.isActive && !field.phoneDuplicateCheck);
+  const editable = fields.filter((field) => field.isActive);
   const initialDraft = () => Object.fromEntries(editable.map((field) => [field.id, toEditableValue(field, values[field.id])]));
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -54,9 +54,8 @@ export function TicketDepartmentFields({ ticketId, isAr, canEdit, fields, values
       </div>
       {editing ? (
         <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-          <CustomFieldsRenderer isAr={isAr} fields={editable} values={draft} referenceOptions={referenceOptions}
+          <CustomFieldsRenderer isAr={isAr} fields={editable.map((field) => (field.phoneDuplicateCheck ? { ...field, phoneDuplicateCheck: false } : field))} values={draft} referenceOptions={referenceOptions}
             onChange={(fieldId, value) => setDraft((previous) => ({ ...previous, [fieldId]: value }))} />
-          {fields.some((field) => field.isActive && field.phoneDuplicateCheck) && <p className="text-xs text-content-subtle">{t.phoneLocked}</p>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setEditing(false)}>{t.cancel}</Button>
             <Button type="submit" size="sm" disabled={saving}>{saving ? t.saving : t.save}</Button>

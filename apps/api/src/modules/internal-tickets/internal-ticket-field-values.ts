@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { AppException } from '../../core/http-kernel.js';
 import { AuditService } from '../../core/audit.service.js';
+import { normalizeTicketPhone } from './internal-ticket-phone-rule.js';
 
 // Department custom fields whose choices come from the CRM complaint lists, so the
 // ticket form and the complaint form always offer the same cars and root causes.
@@ -62,7 +63,7 @@ export function canEditTicketFields(principal: Principal, ticket: { targetDepart
 
 /**
  * Lets the receiving department's managers (and admins) correct or complete the department
- * fields on any ticket, e.g. after calling the customer. Phone-rule fields stay as entered.
+ * fields on any ticket, e.g. after calling the customer, including the customer phone number.
  */
 export async function updateTicketFieldValues(tx: Tx, principal: Principal, ticketId: string, input: unknown) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AppException('VALIDATION_FAILED', 'Field values are required', 400);
@@ -75,7 +76,6 @@ export async function updateTicketFieldValues(tx: Tx, principal: Principal, tick
   for (const id of Object.keys(submitted)) {
     const field = byId.get(id);
     if (!field) throw new AppException('VALIDATION_FAILED', 'Unknown ticket field', 400);
-    if (field.phoneDuplicateCheck) throw new AppException('VALIDATION_FAILED', `Field "${field.nameEn}" cannot be edited here`, 400);
   }
   const editable = fields.filter(field => field.id in submitted);
   const resolved = await resolveReferenceValues(tx, editable, submitted);
@@ -85,6 +85,7 @@ export async function updateTicketFieldValues(tx: Tx, principal: Principal, tick
   for (const field of editable) {
     let value: unknown = resolved[field.id];
     if (isEmpty(value)) value = undefined;
+    else if (field.phoneDuplicateCheck) value = normalizeTicketPhone(value);
     else if (!(REFERENCE_FIELD_TYPES as readonly string[]).includes(field.fieldType)) value = normalizeBasicValue(field, value);
     if (value === undefined && field.isRequired) throw invalid(field, 'is required');
     if (JSON.stringify(before[field.id] ?? null) === JSON.stringify(value ?? null)) continue;
@@ -92,6 +93,12 @@ export async function updateTicketFieldValues(tx: Tx, principal: Principal, tick
     if (value === undefined) delete next[field.id]; else next[field.id] = value;
   }
   if (!changes.length) return { id: ticket.id, customFields: before, changed: 0 };
+  // Keep the phone lookup index in step so later duplicate checks find the corrected number.
+  for (const change of changes.filter(item => byId.get(item.fieldId)?.phoneDuplicateCheck)) {
+    const key = { ticketId_fieldId: { ticketId: ticket.id, fieldId: change.fieldId } };
+    if (change.to === null) await tx.ticketCustomerPhone.deleteMany({ where: { ticketId: ticket.id, fieldId: change.fieldId } });
+    else await tx.ticketCustomerPhone.upsert({ where: key, create: { ticketId: ticket.id, fieldId: change.fieldId, phone: String(change.to) }, update: { phone: String(change.to) } });
+  }
   const updated = await tx.internalTicket.update({ where: { id: ticket.id }, data: { customFields: next as Prisma.InputJsonValue }, select: { id: true, customFields: true } });
   const details = { changes: changes.map(change => ({ ...change, field: byId.get(change.fieldId)?.nameEn })) } as Prisma.InputJsonValue;
   await tx.ticketActivity.create({ data: { ticketId: ticket.id, actorId: principal.userId, action: 'CUSTOM_FIELDS_UPDATED', details } });

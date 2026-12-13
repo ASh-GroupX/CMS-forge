@@ -16030,16 +16030,18 @@ verification results and reviewer-tier limitation remain unchanged.
   from the CRM complaint lists (`service_car_models`, `complaint_root_causes`, active rows),
   never copied. Values are stored as id + EN/AR name snapshots. New
   `PUT /internal-tickets/:id/custom-fields` (session + CSRF) lets admins and holders of
-  `TICKET_VIEW_DEPARTMENT` in the ticket's receiving department edit any non-phone
-  department field later; it writes the value, a `CUSTOM_FIELDS_UPDATED` activity and an
+  `TICKET_VIEW_DEPARTMENT` in the ticket's receiving department edit any department
+  field later, including the customer phone (normalized, phone lookup row kept in step); it writes the value, a `CUSTOM_FIELDS_UPDATED` activity and an
   `internal_ticket_fields_update` audit entry in one transaction.
 - Verification:
   - Passed: lint, typecheck, prisma:validate, openapi:check.
-  - Passed: test:api internal-tickets 39/39 (7 new), complaints 107/107; test:web shell
-    271/271 (4 new), api-client 120/120, localization 13/13; tools tests 79/79 (web proof
+  - Passed: test:api internal-tickets 40/40 (8 new), complaints 107/107; test:web shell
+    267/267 (4 new), api-client 120/120, localization 13/13; tools tests 79/79 (web proof
     needed the local Playwright browser path fixed; environment only).
   - Passed: local end-to-end on PostgreSQL 16 with all migrations + seed, real API and web:
     admin added Car + Root Cause to Customer Care; Sales user created tickets with and
     without values; Customer Care manager filled them in later (EN + AR views checked);
     Customer Care officer had no edit button and got 403; Sales manager 403; no session
-    401; invalid car 400; activity + audit rows written.
+    401; invalid car 400; activity + audit rows written. Follow-up: with a phone-rule field on Customer Care the
+    phone shows on the form and ticket; manager added 0791401860 later (saved +962791401860,
+    duplicate check then finds the ticket); officer 403; invalid phone 400.
