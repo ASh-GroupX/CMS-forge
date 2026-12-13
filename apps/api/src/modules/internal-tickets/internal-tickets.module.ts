@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { InternalTicketsController } from './internal-tickets.controller.js';
 import { InternalTicketNotesController } from './internal-ticket-notes.controller.js';
+import { InternalTicketFieldsController } from './internal-ticket-fields.controller.js';
 import { InternalTicketsRepository } from './internal-tickets.repository.js';
 import { InternalTicketsService } from './internal-tickets.service.js';
 import { PrismaService } from '../../core/http-kernel.js';
@@ -15,7 +16,7 @@ import { SESSION_AUTH_SERVICE, SessionAuthGuard } from '../../core/auth.guard.js
 
 @Module({
   imports: [AuthModule, AttachmentsModule, NotificationsModule, CommunicationGroupsModule],
-  controllers: [InternalTicketsController, InternalTicketNotesController],
+  controllers: [InternalTicketsController, InternalTicketNotesController, InternalTicketFieldsController],
   providers: [
     InternalTicketsRepository, 
     InternalTicketsService, 

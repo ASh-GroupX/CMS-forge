@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { createDepartmentCustomField } from './actions';
 import { Checkbox } from '../../../../components/ui/checkbox';
 import { ticketPhoneRuleAdmin } from '../../../../i18n/staff-ticket-phone-rule';
+import { ticketReferenceFieldAdmin } from '../../../../i18n/staff-ticket-reference-fields';
 
 interface AddCustomFieldFormProps {
   departmentId: string;
@@ -83,7 +84,14 @@ export function AddCustomFieldForm({ departmentId, onSuccess, onCancel }: AddCus
           <select
             disabled={phoneDuplicateCheck}
             value={fieldType}
-            onChange={(e) => setFieldType(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setFieldType(next);
+              if (next === 'CAR_MODEL' || next === 'ROOT_CAUSE') {
+                if (!nameEn.trim()) setNameEn(ticketReferenceFieldAdmin.defaults[next].nameEn);
+                if (!nameAr.trim()) setNameAr(ticketReferenceFieldAdmin.defaults[next].nameAr);
+              }
+            }}
             className="w-full mt-1 rounded-lg border border-line-subtle bg-surface p-2 text-xs focus:border-brand focus:outline-none"
           >
             <option value="TEXT">Short Text (نص قصير)</option>
@@ -91,7 +99,12 @@ export function AddCustomFieldForm({ departmentId, onSuccess, onCancel }: AddCus
             <option value="DROPDOWN">Dropdown List (قائمة خيارات)</option>
             <option value="DATE">Date (تاريخ)</option>
             <option value="TEXTAREA">Long Text (نص طويل)</option>
+            <option value="CAR_MODEL">{ticketReferenceFieldAdmin.types.CAR_MODEL}</option>
+            <option value="ROOT_CAUSE">{ticketReferenceFieldAdmin.types.ROOT_CAUSE}</option>
           </select>
+          {(fieldType === 'CAR_MODEL' || fieldType === 'ROOT_CAUSE') && (
+            <p className="mt-1 text-xs text-content-muted">{ticketReferenceFieldAdmin.hint}</p>
+          )}
         </div>
         {fieldType === 'DROPDOWN' && (
           <div>

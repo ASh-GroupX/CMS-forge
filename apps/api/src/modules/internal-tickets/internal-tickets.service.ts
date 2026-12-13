@@ -8,6 +8,7 @@ import { CreateInternalTicketDto } from './dto/create-internal-ticket.dto.js';
 import { TransferTicketDto, AssignTicketDto, ResolveTicketDto, WaitTicketDto, RejectTicketDto, AddNoteDto } from './dto/update-internal-ticket.dto.js';
 import { AttachmentsService } from '../attachments/attachments.service.js';
 import { UploadTicketAttachmentDto } from './dto/upload-attachment.dto.js';
+import { REFERENCE_FIELD_TYPES, loadReferenceOptions, resolveReferenceValues, updateTicketFieldValues } from './internal-ticket-field-values.js';
 import { auditPhoneTicketCreate, enforcePhoneRule, normalizeTicketPhone, phoneMatches } from './internal-ticket-phone-rule.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { CommunicationGroupsService } from '../communication-groups/communication-groups.service.js';
@@ -222,10 +223,10 @@ export class InternalTicketsService {
         throw new BadRequestException('You are not permitted to directly assign tickets to specific officers.');
       }
 
-      const customFields = { ...(dto.customFields ?? {}) };
       const fieldDefinitions = await tx.departmentTicketCustomField.findMany({
         where: { departmentId: dto.targetDepartmentId, isActive: true },
       });
+      const customFields = await resolveReferenceValues(tx, fieldDefinitions, { ...(dto.customFields ?? {}) });
       const acknowledgedPhoneFields = Array.isArray(dto.acknowledgedPhoneFields) ? dto.acknowledgedPhoneFields.filter(value => typeof value === 'string') : [];
       const phones = await enforcePhoneRule(tx, principal, fieldDefinitions, customFields, acknowledgedPhoneFields);
       for (const value of phones) customFields[value.fieldId] = value.phone;
@@ -699,8 +700,13 @@ export class InternalTicketsService {
           enableOfficerSelection: true,
         },
         customFields,
+        referenceOptions: await loadReferenceOptions(tx, customFields.filter((field) => field.isActive)),
       };
     });
+  }
+
+  async updateTicketFields(ticketId: string, values: unknown, principal: any) {
+    return this.repository.transaction((tx) => updateTicketFieldValues(tx, principal, ticketId, values));
   }
 
   async updateDepartmentFormConfig(departmentId: string, dto: any, principal: any) {
@@ -742,7 +748,7 @@ export class InternalTicketsService {
     }
     return this.repository.transaction(async (tx) => {
       const count = await tx.departmentTicketCustomField.count({ where: { departmentId } });
-      const options = Array.isArray(dto.options)
+      const options = Array.isArray(dto.options) && !REFERENCE_FIELD_TYPES.includes(dto.fieldType)
         ? dto.options.filter((o: unknown): o is string => typeof o === 'string' && Boolean(o.trim()))
         : [];
       return tx.departmentTicketCustomField.create({

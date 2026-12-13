@@ -1491,6 +1491,8 @@ enum CustomFieldType {
   DROPDOWN
   DATE
   TEXTAREA
+  CAR_MODEL
+  ROOT_CAUSE
 }
 
 model DepartmentTicketFormConfig {
