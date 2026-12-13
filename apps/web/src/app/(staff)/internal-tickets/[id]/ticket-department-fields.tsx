@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Button } from '../../../../components/ui/button';
 import { CustomFieldsRenderer, type CustomFieldDef } from '../new/custom-fields-renderer';
 import { ticketReferenceFieldText } from '../../../../i18n/staff-ticket-reference-fields';
+import { ticketPhoneRuleText } from '../../../../i18n/staff-ticket-phone-rule';
 import { updateTicketFieldValues } from '../../../../lib/staff-ticket-fields-actions';
 import { formatTicketFieldValue, toEditableValue, visibleTicketFields, type TicketReferenceOptions } from '../../../../lib/ticket-field-values';
 
@@ -25,14 +26,17 @@ export function TicketDepartmentFields({ ticketId, isAr, canEdit, fields, values
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState<Record<string, string | number>>(initialDraft);
+  const [acknowledged, setAcknowledged] = useState<Record<string, boolean>>({});
+  const [lookupVersion, setLookupVersion] = useState(0);
   const extraKeys = Object.keys(values).filter((key) => !fields.some((field) => field.id === key));
   if (!shown.length && !extraKeys.length) return null;
 
   async function save() {
     setSaving(true);
     const payload = Object.fromEntries(editable.map((field) => [field.id, draft[field.id] === '' || draft[field.id] === undefined ? null : draft[field.id]!]));
-    const result = await updateTicketFieldValues(ticketId, payload);
+    const result = await updateTicketFieldValues(ticketId, payload, Object.keys(acknowledged).filter((id) => acknowledged[id]));
     setSaving(false);
+    if (result.code === 'DUPLICATE_CUSTOMER_PHONE') { setLookupVersion((value) => value + 1); toast.error(ticketPhoneRuleText[isAr ? 'ar' : 'en'].duplicate); return; }
     if (!result.success) { toast.error(result.error || t.failed); return; }
     toast.success(t.saved);
     setEditing(false);
@@ -47,14 +51,15 @@ export function TicketDepartmentFields({ ticketId, isAr, canEdit, fields, values
           {canEdit && <p className="mt-1 text-xs text-content-subtle">{t.editHint}</p>}
         </div>
         {canEdit && !editing && editable.length > 0 && (
-          <Button type="button" size="sm" variant="outline" onClick={() => { setDraft(initialDraft()); setEditing(true); }}>
+          <Button type="button" size="sm" variant="outline" onClick={() => { setDraft(initialDraft()); setAcknowledged({}); setEditing(true); }}>
             <Pencil className="size-3.5" aria-hidden />{t.edit}
           </Button>
         )}
       </div>
       {editing ? (
         <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-          <CustomFieldsRenderer isAr={isAr} fields={editable.map((field) => (field.phoneDuplicateCheck ? { ...field, phoneDuplicateCheck: false } : field))} values={draft} referenceOptions={referenceOptions}
+          <CustomFieldsRenderer isAr={isAr} fields={editable} excludeTicketId={ticketId} lookupVersion={lookupVersion}
+            onPhoneAcknowledge={(fieldId, accepted) => setAcknowledged((previous) => ({ ...previous, [fieldId]: accepted }))} values={draft} referenceOptions={referenceOptions}
             onChange={(fieldId, value) => setDraft((previous) => ({ ...previous, [fieldId]: value }))} />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setEditing(false)}>{t.cancel}</Button>

@@ -20,7 +20,7 @@ const fields = [field('car', 'CAR_MODEL'), field('cause', 'ROOT_CAUSE'), field('
 const manager = { userId: 'mgr-1', roleCode: 'CUSTOM_MANAGER', departmentId: CARE, permissions: ['TICKET_VIEW_DEPARTMENT'] };
 const officer = { userId: 'off-1', roleCode: 'INTERNAL_OFFICER', departmentId: CARE, permissions: [] as string[] };
 
-function fakeTx(ticket: any = { id: 't-1', targetDepartmentId: CARE, customFields: { phone: '+962790000000', notes: 'from officer' } }) {
+function fakeTx(ticket: any = { id: 't-1', targetDepartmentId: CARE, customFields: { phone: '+962790000000', notes: 'from officer' } }, phoneOwners: Record<string, string[]> = {}) {
   const writes = { updates: [] as any[], activities: [] as any[], audits: [] as any[], phones: [] as any[], carQueries: [] as any[], causeQueries: [] as any[] };
   const tx: any = {
     serviceCarModel: { findMany: async (query: any) => { writes.carQueries.push(query); return cars; } },
@@ -32,7 +32,9 @@ function fakeTx(ticket: any = { id: 't-1', targetDepartmentId: CARE, customField
     departmentTicketCustomField: { findMany: async ({ where }: any) => fields.filter(item => item.departmentId === where.departmentId && item.isActive) },
     ticketActivity: { create: async ({ data }: any) => { writes.activities.push(data); } },
     auditLog: { create: async ({ data }: any) => { writes.audits.push(data); } },
+    $queryRaw: async () => [{ locked: 1 }],
     ticketCustomerPhone: {
+      findMany: async ({ where }: any) => (phoneOwners[where.phone] ?? []).map(id => ({ ticket: { id, referenceNumber: id, title: 'Earlier', status: 'NEW' } })),
       upsert: async (input: any) => { writes.phones.push(['upsert', input.create.phone]); },
       deleteMany: async () => { writes.phones.push(['delete']); },
     },
@@ -89,6 +91,18 @@ test('manager can add or correct the customer phone number and the phone lookup 
   await updateTicketFieldValues(cleared.tx, manager, 't-1', { phone: '' });
   assert.ok(!('phone' in cleared.writes.updates[0].customFields));
   assert.deepEqual(cleared.writes.phones, [['delete']]);
+});
+
+test('editing to a number that is already on another ticket asks for the same different-problem confirmation as creation', async () => {
+  const owners = { '+962791401860': ['t-earlier'] };
+  const blocked = fakeTx(undefined, owners);
+  await assert.rejects(updateTicketFieldValues(blocked.tx, manager, 't-1', { phone: '0791401860' }), rejectsWith('DUPLICATE_CUSTOMER_PHONE'));
+  assert.equal(blocked.writes.updates.length + blocked.writes.phones.length, 0);
+  const confirmed = fakeTx(undefined, owners);
+  assert.equal((await updateTicketFieldValues(confirmed.tx, manager, 't-1', { phone: '0791401860' }, ['phone'])).changed, 1);
+  assert.deepEqual(confirmed.writes.activities[0].details.acknowledgedPhoneFields, ['phone']);
+  const ownTicket = fakeTx(undefined, { '+962791401860': ['t-1'] });
+  assert.equal((await updateTicketFieldValues(ownTicket.tx, manager, 't-1', { phone: '0791401860' })).changed, 1, 'the ticket itself is not a duplicate');
 });
 
 test('manager can clear optional details and an unchanged save writes nothing', async () => {

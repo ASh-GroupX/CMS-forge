@@ -16035,7 +16035,7 @@ verification results and reviewer-tier limitation remain unchanged.
   `internal_ticket_fields_update` audit entry in one transaction.
 - Verification:
   - Passed: lint, typecheck, prisma:validate, openapi:check.
-  - Passed: test:api internal-tickets 40/40 (8 new), complaints 107/107; test:web shell
+  - Passed: test:api internal-tickets 41/41 (9 new), complaints 107/107; test:web shell
     267/267 (4 new), api-client 120/120, localization 13/13; tools tests 79/79 (web proof
     needed the local Playwright browser path fixed; environment only).
   - Passed: local end-to-end on PostgreSQL 16 with all migrations + seed, real API and web:
@@ -16045,3 +16045,9 @@ verification results and reviewer-tier limitation remain unchanged.
     401; invalid car 400; activity + audit rows written. Follow-up: with a phone-rule field on Customer Care the
     phone shows on the form and ticket; manager added 0791401860 later (saved +962791401860,
     duplicate check then finds the ticket); officer 403; invalid phone 400.
+  - Follow-up 2: editing the phone reuses the existing duplicate-phone prompt unchanged
+    (same PhoneRuleField; the ticket being edited is excluded) and the API enforces the same
+    "different problem" confirmation (409 DUPLICATE_CUSTOMER_PHONE otherwise). Passed:
+    test:ticket-phone:browser (existing create-path proof, unchanged) and local browser
+    8/8: create warning + link + different-problem button; edit warning lists only the
+    other ticket; unconfirmed save refused; confirmed save stored and recorded in activity.

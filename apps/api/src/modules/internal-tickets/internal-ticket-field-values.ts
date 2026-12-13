@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { AppException } from '../../core/http-kernel.js';
 import { AuditService } from '../../core/audit.service.js';
-import { normalizeTicketPhone } from './internal-ticket-phone-rule.js';
+import { normalizeTicketPhone, phoneMatches } from './internal-ticket-phone-rule.js';
 
 // Department custom fields whose choices come from the CRM complaint lists, so the
 // ticket form and the complaint form always offer the same cars and root causes.
@@ -65,7 +65,8 @@ export function canEditTicketFields(principal: Principal, ticket: { targetDepart
  * Lets the receiving department's managers (and admins) correct or complete the department
  * fields on any ticket, e.g. after calling the customer, including the customer phone number.
  */
-export async function updateTicketFieldValues(tx: Tx, principal: Principal, ticketId: string, input: unknown) {
+export async function updateTicketFieldValues(tx: Tx, principal: Principal, ticketId: string, input: unknown, acknowledgedPhoneFields: unknown = []) {
+  const acknowledged = Array.isArray(acknowledgedPhoneFields) ? acknowledgedPhoneFields.filter((id): id is string => typeof id === 'string') : [];
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AppException('VALIDATION_FAILED', 'Field values are required', 400);
   const ticket = await tx.internalTicket.findUnique({ where: { id: ticketId }, select: { id: true, targetDepartmentId: true, customFields: true } });
   if (!ticket) throw new AppException('TICKET_NOT_FOUND', 'Ticket not found', 404);
@@ -93,6 +94,16 @@ export async function updateTicketFieldValues(tx: Tx, principal: Principal, tick
     if (value === undefined) delete next[field.id]; else next[field.id] = value;
   }
   if (!changes.length) return { id: ticket.id, customFields: before, changed: 0 };
+  // Same rule as ticket creation: a number already on another ticket the editor can see needs an explicit
+  // "different problem" confirmation. Stable lock order serializes concurrent creates and edits.
+  const phoneChanges = changes.filter(item => byId.get(item.fieldId)?.phoneDuplicateCheck && item.to !== null);
+  for (const phone of [...new Set(phoneChanges.map(item => String(item.to)))].sort()) {
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${phone}))`;
+    const needsConfirmation = phoneChanges.some(item => String(item.to) === phone && !acknowledged.includes(item.fieldId));
+    if (needsConfirmation && (await phoneMatches(tx, phone, principal)).some(match => match.id !== ticket.id)) {
+      throw new AppException('DUPLICATE_CUSTOMER_PHONE', 'This phone is already used. Review the existing ticket or explicitly choose a different problem.', 409);
+    }
+  }
   // Keep the phone lookup index in step so later duplicate checks find the corrected number.
   for (const change of changes.filter(item => byId.get(item.fieldId)?.phoneDuplicateCheck)) {
     const key = { ticketId_fieldId: { ticketId: ticket.id, fieldId: change.fieldId } };
@@ -100,7 +111,8 @@ export async function updateTicketFieldValues(tx: Tx, principal: Principal, tick
     else await tx.ticketCustomerPhone.upsert({ where: key, create: { ticketId: ticket.id, fieldId: change.fieldId, phone: String(change.to) }, update: { phone: String(change.to) } });
   }
   const updated = await tx.internalTicket.update({ where: { id: ticket.id }, data: { customFields: next as Prisma.InputJsonValue }, select: { id: true, customFields: true } });
-  const details = { changes: changes.map(change => ({ ...change, field: byId.get(change.fieldId)?.nameEn })) } as Prisma.InputJsonValue;
+  const details = { changes: changes.map(change => ({ ...change, field: byId.get(change.fieldId)?.nameEn })),
+    acknowledgedPhoneFields: phoneChanges.map(item => item.fieldId).filter(id => acknowledged.includes(id)) } as Prisma.InputJsonValue;
   await tx.ticketActivity.create({ data: { ticketId: ticket.id, actorId: principal.userId, action: 'CUSTOM_FIELDS_UPDATED', details } });
   await new AuditService(tx as any).record({ eventType: 'WORKFLOW', action: 'internal_ticket_fields_update', actorId: principal.userId,
     targetType: 'INTERNAL_TICKET', targetId: ticket.id, metadata: { fieldIds: changes.map(change => change.fieldId) } }, tx);

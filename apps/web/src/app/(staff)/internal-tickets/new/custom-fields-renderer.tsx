@@ -28,9 +28,10 @@ interface CustomFieldsRendererProps {
   onPhoneAcknowledge?: (fieldId: string, accepted: boolean) => void;
   lookupVersion?: number;
   referenceOptions?: TicketReferenceOptions;
+  excludeTicketId?: string;
 }
 
-export function CustomFieldsRenderer({ fields, values, onChange, isAr, onPhoneAcknowledge, lookupVersion = 0, referenceOptions = emptyReferenceOptions }: CustomFieldsRendererProps) {
+export function CustomFieldsRenderer({ fields, values, onChange, isAr, onPhoneAcknowledge, lookupVersion = 0, referenceOptions = emptyReferenceOptions, excludeTicketId }: CustomFieldsRendererProps) {
   if (!fields || fields.length === 0) return null;
 
   return (
@@ -49,7 +50,7 @@ export function CustomFieldsRenderer({ fields, values, onChange, isAr, onPhoneAc
           const label = isAr && f.nameAr ? f.nameAr : f.nameEn;
           const placeholder = isAr && f.placeholderAr ? f.placeholderAr : (f.placeholderEn || '');
           const val = values[f.id] ?? '';
-          if (f.phoneDuplicateCheck) return <PhoneRuleField key={f.id} field={f} value={String(val)} isAr={isAr ?? false} lookupVersion={lookupVersion}
+          if (f.phoneDuplicateCheck) return <PhoneRuleField key={f.id} field={f} value={String(val)} isAr={isAr ?? false} lookupVersion={lookupVersion} excludeTicketId={excludeTicketId}
             onChange={value => onChange(f.id, value)} onAcknowledge={accepted => onPhoneAcknowledge?.(f.id, accepted)} />;
 
           if (f.fieldType === 'CAR_MODEL' || f.fieldType === 'ROOT_CAUSE') {

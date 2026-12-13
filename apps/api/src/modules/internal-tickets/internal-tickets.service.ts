@@ -705,8 +705,8 @@ export class InternalTicketsService {
     });
   }
 
-  async updateTicketFields(ticketId: string, values: unknown, principal: any) {
-    return this.repository.transaction((tx) => updateTicketFieldValues(tx, principal, ticketId, values));
+  async updateTicketFields(ticketId: string, values: unknown, principal: any, acknowledgedPhoneFields?: unknown) {
+    return this.repository.transaction((tx) => updateTicketFieldValues(tx, principal, ticketId, values, acknowledgedPhoneFields));
   }
 
   async updateDepartmentFormConfig(departmentId: string, dto: any, principal: any) {

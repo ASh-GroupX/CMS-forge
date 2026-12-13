@@ -12,7 +12,7 @@ export class InternalTicketFieldsController {
 
   @Put(':id/custom-fields')
   @UseGuards(CsrfGuard)
-  async updateFields(@Param('id') id: string, @Req() req: AuthenticatedRequest, @Body() dto: { values?: Record<string, unknown> }) {
-    return this.service.updateTicketFields(id, dto?.values, req.principal);
+  async updateFields(@Param('id') id: string, @Req() req: AuthenticatedRequest, @Body() dto: { values?: Record<string, unknown>; acknowledgedPhoneFields?: string[] }) {
+    return this.service.updateTicketFields(id, dto?.values, req.principal, dto?.acknowledgedPhoneFields);
   }
 }

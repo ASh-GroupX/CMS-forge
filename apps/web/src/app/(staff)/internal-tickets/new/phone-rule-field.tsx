@@ -8,9 +8,9 @@ import { findTicketPhoneDuplicates, type PhoneDuplicateTicket } from '../../../.
 import { ticketPhoneRuleText } from '../../../../i18n/staff-ticket-phone-rule';
 import type { CustomFieldDef } from './custom-fields-renderer';
 
-export function PhoneRuleField({ field, value, onChange, onAcknowledge, isAr = false, lookupVersion = 0 }: {
+export function PhoneRuleField({ field, value, onChange, onAcknowledge, isAr = false, lookupVersion = 0, excludeTicketId }: {
   field: CustomFieldDef; value: string; onChange: (value: string) => void;
-  onAcknowledge: (value: boolean) => void; isAr?: boolean; lookupVersion?: number;
+  onAcknowledge: (value: boolean) => void; isAr?: boolean; lookupVersion?: number; excludeTicketId?: string | undefined;
 }) {
   const t = ticketPhoneRuleText[isAr ? 'ar' : 'en'];
   const [matches, setMatches] = useState<PhoneDuplicateTicket[] | null>(null);
@@ -26,10 +26,10 @@ export function PhoneRuleField({ field, value, onChange, onAcknowledge, isAr = f
       const result = await findTicketPhoneDuplicates({ departmentId: field.departmentId, fieldId: field.id, phone: value });
       if (!active) return;
       setState(result.error ? result.error === 'VALIDATION_FAILED' ? 'invalid' : 'error' : 'ready');
-      setMatches(result.error ? null : result.items);
+      setMatches(result.error ? null : result.items.filter(item => item.id !== excludeTicketId));
     }, 400);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [value, field.id, field.departmentId, retry, lookupVersion]);
+  }, [value, field.id, field.departmentId, retry, lookupVersion, excludeTicketId]);
   return <div className="space-y-2 sm:col-span-2">
     <label htmlFor={`phone-${field.id}`} className="text-sm font-semibold">{isAr ? field.nameAr : field.nameEn}</label>
     <Input id={`phone-${field.id}`} type="tel" dir="ltr" value={value} placeholder="0791401860"
