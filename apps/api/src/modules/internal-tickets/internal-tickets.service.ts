@@ -13,6 +13,7 @@ import { auditPhoneTicketCreate, enforcePhoneRule, normalizeTicketPhone, phoneMa
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { CommunicationGroupsService } from '../communication-groups/communication-groups.service.js';
 import { AuditService } from '../../core/audit.service.js';
+import { closeTicketWithoutCompletion, type CloseTicketInput } from './internal-ticket-close.js';
 import { auditTicketMentionDenied, canReadInternalTicket, mentionSnapshot, notifyTicketMentions, resolveTicketMentions, ticketMentionBranch, ticketMentionTargets } from './internal-ticket-mentions.js';
 
 const MAX_ATTACHMENT_SIZE = 5 * 1024 * 1024;
@@ -587,8 +588,9 @@ export class InternalTicketsService {
       const waitingReasons = await tx.ticketWaitingReason.findMany({ where: { isActive: true }, orderBy: { order: 'asc' } });
       const resolutionReasons = await tx.ticketResolutionReason.findMany({ where: { isActive: true }, orderBy: { order: 'asc' } });
       const rejectReasons = await tx.ticketRejectReason.findMany({ where: { isActive: true }, orderBy: { order: 'asc' } });
+      const closeReasons = await tx.ticketCloseReason.findMany({ where: { isActive: true }, orderBy: { order: 'asc' } });
 
-      return { departments, categories, employees, waitingReasons, resolutionReasons, rejectReasons };
+      return { departments, categories, employees, waitingReasons, resolutionReasons, rejectReasons, closeReasons };
     });
   }
 
@@ -600,6 +602,7 @@ export class InternalTicketsService {
       if (type === 'waiting') return tx.ticketWaitingReason.findMany({ where, orderBy: { createdAt: 'desc' } });
       if (type === 'resolution') return tx.ticketResolutionReason.findMany({ where, orderBy: { createdAt: 'desc' } });
       if (type === 'reject') return tx.ticketRejectReason.findMany({ where, orderBy: { createdAt: 'desc' } });
+      if (type === 'close') return tx.ticketCloseReason.findMany({ where: { ...where, isActive: true }, orderBy: { createdAt: 'desc' } });
       return [];
     });
   }
@@ -612,6 +615,7 @@ export class InternalTicketsService {
       if (type === 'waiting') return tx.ticketWaitingReason.create({ data });
       if (type === 'resolution') return tx.ticketResolutionReason.create({ data });
       if (type === 'reject') return tx.ticketRejectReason.create({ data });
+      if (type === 'close') return tx.ticketCloseReason.create({ data });
     });
   }
 
@@ -622,6 +626,7 @@ export class InternalTicketsService {
       if (type === 'waiting') return tx.ticketWaitingReason.update({ where: { id }, data });
       if (type === 'resolution') return tx.ticketResolutionReason.update({ where: { id }, data });
       if (type === 'reject') return tx.ticketRejectReason.update({ where: { id }, data });
+      if (type === 'close') return tx.ticketCloseReason.update({ where: { id }, data });
     });
   }
 
@@ -631,6 +636,12 @@ export class InternalTicketsService {
       if (type === 'waiting') return tx.ticketWaitingReason.delete({ where: { id } });
       if (type === 'resolution') return tx.ticketResolutionReason.delete({ where: { id } });
       if (type === 'reject') return tx.ticketRejectReason.delete({ where: { id } });
+      if (type === 'close') {
+        // A reason already used by a closed ticket is hidden instead of deleted, so that ticket keeps its reason.
+        const used = await tx.internalTicket.count({ where: { closeReasonId: id } });
+        if (used > 0) return tx.ticketCloseReason.update({ where: { id }, data: { isActive: false } });
+        return tx.ticketCloseReason.delete({ where: { id } });
+      }
     });
   }
 
@@ -703,6 +714,10 @@ export class InternalTicketsService {
         referenceOptions: await loadReferenceOptions(tx, customFields.filter((field) => field.isActive)),
       };
     });
+  }
+
+  async closeWithoutCompletion(ticketId: string, principal: any, dto: CloseTicketInput) {
+    return this.repository.transaction((tx) => closeTicketWithoutCompletion(tx, principal, ticketId, dto));
   }
 
   async updateTicketFields(ticketId: string, values: unknown, principal: any, acknowledgedPhoneFields?: unknown) {
@@ -992,6 +1007,7 @@ export class InternalTicketsService {
       waitingReason: true,
       resolutionReason: true,
       rejectReason: true,
+      closeReason: true,
       rating: true,
       activities: {
         include: { actor: true },
@@ -1169,6 +1185,8 @@ export class InternalTicketsService {
           status: nextStatus,
           closedAt: null,
           resolvedAt: null,
+          closeReasonId: null,
+          closeDetails: null,
           ...(nextStatus === 'IN_PROGRESS' ? { inProgressAt: new Date() } : {}),
         },
       });

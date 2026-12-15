@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { GripVertical, Clock, AlertCircle } from 'lucide-react';
-import { internalTicketStatusLabel } from '../../../i18n/domain-labels';
+import { internalTicketStatusLabelFor } from '../../../i18n/staff-ticket-close';
 import type { Locale } from '../../../i18n/staff-shell';
 import { TicketStopwatch } from './ticket-stopwatch';
 
@@ -67,7 +67,7 @@ export function DepartmentTicketCard({
         <div className="flex items-center gap-1.5 shrink-0">
           <TicketStopwatch ticket={ticket} locale={locale} variant="compact" />
           <span className="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-surface-raised text-content-muted">
-            {internalTicketStatusLabel(locale, ticket.status)}
+            {internalTicketStatusLabelFor(locale, ticket)}
           </span>
         </div>
       </div>

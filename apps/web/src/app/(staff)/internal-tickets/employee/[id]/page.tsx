@@ -3,7 +3,7 @@ import { headers } from 'next/headers';
 import { ArrowRight, ArrowLeft, Briefcase, Clock, CheckCircle2, AlertCircle, PlayCircle } from 'lucide-react';
 import { getEmployeeTickets } from '../../../../../lib/staff-internal-tickets-actions';
 import { resolveLocale } from '../../../../../i18n/staff-shell';
-import { internalTicketStatusLabel } from '../../../../../i18n/domain-labels';
+import { internalTicketStatusLabelFor } from '../../../../../i18n/staff-ticket-close';
 import Link from 'next/link';
 
 export default async function EmployeeTicketsPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<{ locale?: string }> }) {
@@ -45,7 +45,7 @@ export default async function EmployeeTicketsPage({ params, searchParams }: { pa
               <Link key={t.id} href={`/internal-tickets/${t.id}?locale=${locale}`} className="group relative flex flex-col gap-3 rounded-2xl border border-line-subtle bg-surface p-4 shadow-sm hover:border-brand/40 hover:shadow-md transition-all">
                 <div className="flex items-center justify-between gap-2">
                   <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${colorClass.replace('text-', 'bg-').replace('500', '100')} ${colorClass}`}>
-                    {internalTicketStatusLabel(locale, t.status || 'ASSIGNED')}
+                    {internalTicketStatusLabelFor(locale, { ...t, status: t.status || 'ASSIGNED' })}
                   </span>
                   <span className="text-xs text-content-muted font-mono">{t.id}</span>
                 </div>

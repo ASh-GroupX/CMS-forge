@@ -14,7 +14,7 @@ async function getAuthHeaders() {
   };
 }
 
-export async function getReasons(type: 'waiting' | 'resolution' | 'reject', departmentId: string) {
+export async function getReasons(type: 'waiting' | 'resolution' | 'reject' | 'close', departmentId: string) {
   const res = await fetch(`${API_BASE_URL}/internal-tickets/settings/reasons/${type}?departmentId=${departmentId}`, {
     headers: await getAuthHeaders(),
     cache: 'no-store',
@@ -33,7 +33,7 @@ export async function getDepartments() {
   return data.departments || [];
 }
 
-export async function createReason(type: 'waiting' | 'resolution' | 'reject', departmentId: string, reasonEn: string, reasonAr: string) {
+export async function createReason(type: 'waiting' | 'resolution' | 'reject' | 'close', departmentId: string, reasonEn: string, reasonAr: string) {
   const res = await fetch(`${API_BASE_URL}/internal-tickets/settings/reasons/${type}`, {
     method: 'POST',
     headers: await getAuthHeaders(),
@@ -44,7 +44,7 @@ export async function createReason(type: 'waiting' | 'resolution' | 'reject', de
   revalidatePath('/admin/ticket-settings');
 }
 
-export async function updateReason(type: 'waiting' | 'resolution' | 'reject', id: string, reasonEn: string, reasonAr: string) {
+export async function updateReason(type: 'waiting' | 'resolution' | 'reject' | 'close', id: string, reasonEn: string, reasonAr: string) {
   const res = await fetch(`${API_BASE_URL}/internal-tickets/settings/reasons/${type}/${id}`, {
     method: 'PUT',
     headers: await getAuthHeaders(),
@@ -55,7 +55,7 @@ export async function updateReason(type: 'waiting' | 'resolution' | 'reject', id
   revalidatePath('/admin/ticket-settings');
 }
 
-export async function deleteReason(type: 'waiting' | 'resolution' | 'reject', id: string) {
+export async function deleteReason(type: 'waiting' | 'resolution' | 'reject' | 'close', id: string) {
   const res = await fetch(`${API_BASE_URL}/internal-tickets/settings/reasons/${type}/${id}`, {
     method: 'DELETE',
     headers: await getAuthHeaders(),

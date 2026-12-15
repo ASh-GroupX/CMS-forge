@@ -332,6 +332,7 @@ model Department {
   ticketWaitingReasons    TicketWaitingReason[]
   ticketResolutionReasons TicketResolutionReason[]
   ticketRejectReasons     TicketRejectReason[]
+  ticketCloseReasons      TicketCloseReason[]
   standardProblems        StandardProblem[]
   ticketFormConfig        DepartmentTicketFormConfig?
   ticketCustomFields      DepartmentTicketCustomField[]
@@ -1606,6 +1607,24 @@ model TicketRejectReason {
   @@map("ticket_reject_reasons")
 }
 
+// Admin-managed reasons for closing a ticket that ended without being completed
+// (e.g. the request failed). A ticket closed this way keeps status CLOSED and stores the reason.
+model TicketCloseReason {
+  id           String           @id @default(cuid())
+  departmentId String           @map("department_id")
+  reasonEn     String           @map("reason_en")
+  reasonAr     String           @map("reason_ar")
+  order        Int              @default(0)
+  isActive     Boolean          @default(true) @map("is_active")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+  department   Department       @relation(fields: [departmentId], references: [id])
+  tickets      InternalTicket[]
+
+  @@index([departmentId])
+  @@map("ticket_close_reasons")
+}
+
 model TicketSlaOption {
   id              String  @id @default(cuid())
   nameEn          String  @map("name_en")
@@ -1638,6 +1657,8 @@ model InternalTicket {
   resolutionDetails   String? @map("resolution_details")
   rejectReasonId      String? @map("reject_reason_id")
   rejectDetails       String? @map("reject_details")
+  closeReasonId       String? @map("close_reason_id")
+  closeDetails        String? @map("close_details")
 
   slaOptionId String?   @map("sla_option_id")
   dueAt       DateTime? @map("due_at")
@@ -1657,6 +1678,7 @@ model InternalTicket {
   waitingReason     TicketWaitingReason?    @relation(fields: [waitingReasonId], references: [id])
   resolutionReason  TicketResolutionReason? @relation(fields: [resolutionReasonId], references: [id])
   rejectReason      TicketRejectReason?     @relation(fields: [rejectReasonId], references: [id])
+  closeReason       TicketCloseReason?      @relation(fields: [closeReasonId], references: [id], onDelete: Restrict)
 
   activities  TicketActivity[]
   notes       TicketNote[]
