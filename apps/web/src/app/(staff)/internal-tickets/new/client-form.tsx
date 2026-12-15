@@ -9,6 +9,7 @@ import { staffAttachmentFiles } from '../../../../lib/staff-attachments-api';
 import { Paperclip } from 'lucide-react';
 import { DueDatePicker, TIME_OPTIONS } from './due-date-picker';
 import { CustomFieldsRenderer, CustomFieldDef } from './custom-fields-renderer';
+import { emptyReferenceOptions, type TicketReferenceOptions } from '../../../../lib/ticket-field-values';
 import { ticketPhoneRuleText } from '../../../../i18n/staff-ticket-phone-rule';
 import { hasTicketDraft, useTicketDraft, type TicketDraft } from '../../../../lib/use-ticket-draft';
 import { staffNavigationText } from '../../../../i18n/staff-navigation';
@@ -59,6 +60,7 @@ export default function CreateInternalTicketForm({
     enableOfficerSelection: true,
   });
   const [deptCustomFields, setDeptCustomFields] = useState<CustomFieldDef[]>([]);
+  const [referenceOptions, setReferenceOptions] = useState<TicketReferenceOptions>(emptyReferenceOptions);
   const [loadingFields, setLoadingFields] = useState(false);
   const [phoneAcknowledgements, setPhoneAcknowledgements] = useState<Record<string, boolean>>({});
   const [phoneLookupVersion, setPhoneLookupVersion] = useState(0);
@@ -98,6 +100,7 @@ export default function CreateInternalTicketForm({
           });
         }
         setDeptCustomFields(res.customFields || []);
+        setReferenceOptions(res.referenceOptions ?? emptyReferenceOptions);
       })
       .catch((err) => {
         console.error('Failed to load department fields:', err);
@@ -340,6 +343,7 @@ export default function CreateInternalTicketForm({
         lookupVersion={phoneLookupVersion}
         onPhoneAcknowledge={(id, accepted) => setPhoneAcknowledgements(previous => ({ ...previous, [id]: accepted }))}
         fields={deptCustomFields}
+        referenceOptions={referenceOptions}
         values={customFieldValues}
         onChange={(fieldId, val) => setCustomFieldValues((prev) => ({ ...prev, [fieldId]: val }))}
       />

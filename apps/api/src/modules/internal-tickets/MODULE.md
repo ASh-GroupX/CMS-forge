@@ -26,7 +26,14 @@ module's boundary so you can work in a fresh context without scanning the tree.
 - `ticket_sla_options`
 - `ticket_customer_phones` (normalized department phone-rule values; scoped lookups)
 - `department_ticket_custom_fields`
-- `audit_logs` (append-only phone-rule ticket creation audit in the create transaction)
+- `audit_logs` (append-only phone-rule ticket creation audit in the create transaction,
+  and `internal_ticket_fields_update` when a manager edits department field values)
+
+## Reads (no writes)
+
+- `service_car_models` (active rows) and `complaint_root_causes` (active rows): the
+  same CRM complaint lists back the `CAR_MODEL` and `ROOT_CAUSE` department field
+  types, so tickets never keep a copied list. Values are stored as id + name snapshots.
 
 ## May depend on
 
@@ -42,6 +49,7 @@ module's boundary so you can work in a fresh context without scanning the tree.
 ## SRS
 
 - REQ-FILES-001
+- REQ-RBAC-001 (department field edits: receiving-department managers and admins only)
 - REQ-NOTIFY-001
 - REQ-COLLAB-001 (direct staff mentions; snapshots in NOTE_ADDED activity details)
 - METHOD-AUDIT-001

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
+import type { TicketFieldType, TicketReferenceOptions } from './ticket-field-values';
 import { requestTicketMentionTargets, requestTicketNote, type InternalTicketNoteRequest } from '../../../../packages/contracts/src/internal-ticket-notes-client';
 
 // Base URL for the API layer (since Next.js runs on 4000 usually, API is 3000)
@@ -280,14 +281,15 @@ export async function getDepartmentFormFields(departmentId: string): Promise<{
     departmentId: string;
     nameEn: string;
     nameAr: string;
-    fieldType: 'TEXT' | 'NUMBER' | 'DROPDOWN' | 'DATE' | 'TEXTAREA';
+    fieldType: TicketFieldType;
     options: string[];
     placeholderEn: string | null;
     placeholderAr: string | null;
-    isRequired: boolean;
+    isRequired: boolean; phoneDuplicateCheck?: boolean;
     isActive: boolean;
     order: number;
   }>;
+  referenceOptions?: TicketReferenceOptions;
 }> {
   const res = await fetch(`${API_BASE_URL}/internal-tickets/settings/departments/${departmentId}/fields`, {
     headers: await getAuthHeaders(),

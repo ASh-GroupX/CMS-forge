@@ -2,13 +2,15 @@
 
 import React from 'react';
 import { PhoneRuleField } from './phone-rule-field';
+import { TicketCarField, TicketRootCauseField } from './reference-field';
+import { emptyReferenceOptions, type TicketReferenceOptions } from '../../../../lib/ticket-field-values';
 
 export interface CustomFieldDef {
   id: string;
   departmentId: string;
   nameEn: string;
   nameAr: string;
-  fieldType: 'TEXT' | 'NUMBER' | 'DROPDOWN' | 'DATE' | 'TEXTAREA';
+  fieldType: 'TEXT' | 'NUMBER' | 'DROPDOWN' | 'DATE' | 'TEXTAREA' | 'CAR_MODEL' | 'ROOT_CAUSE';
   options: string[];
   placeholderEn: string | null;
   placeholderAr: string | null;
@@ -25,9 +27,11 @@ interface CustomFieldsRendererProps {
   isAr?: boolean;
   onPhoneAcknowledge?: (fieldId: string, accepted: boolean) => void;
   lookupVersion?: number;
+  referenceOptions?: TicketReferenceOptions;
+  excludeTicketId?: string;
 }
 
-export function CustomFieldsRenderer({ fields, values, onChange, isAr, onPhoneAcknowledge, lookupVersion = 0 }: CustomFieldsRendererProps) {
+export function CustomFieldsRenderer({ fields, values, onChange, isAr, onPhoneAcknowledge, lookupVersion = 0, referenceOptions = emptyReferenceOptions, excludeTicketId }: CustomFieldsRendererProps) {
   if (!fields || fields.length === 0) return null;
 
   return (
@@ -46,8 +50,14 @@ export function CustomFieldsRenderer({ fields, values, onChange, isAr, onPhoneAc
           const label = isAr && f.nameAr ? f.nameAr : f.nameEn;
           const placeholder = isAr && f.placeholderAr ? f.placeholderAr : (f.placeholderEn || '');
           const val = values[f.id] ?? '';
-          if (f.phoneDuplicateCheck) return <PhoneRuleField key={f.id} field={f} value={String(val)} isAr={isAr ?? false} lookupVersion={lookupVersion}
+          if (f.phoneDuplicateCheck) return <PhoneRuleField key={f.id} field={f} value={String(val)} isAr={isAr ?? false} lookupVersion={lookupVersion} excludeTicketId={excludeTicketId}
             onChange={value => onChange(f.id, value)} onAcknowledge={accepted => onPhoneAcknowledge?.(f.id, accepted)} />;
+
+          if (f.fieldType === 'CAR_MODEL' || f.fieldType === 'ROOT_CAUSE') {
+            const Picker = f.fieldType === 'CAR_MODEL' ? TicketCarField : TicketRootCauseField;
+            return <Picker key={f.id} fieldId={`ticket-field-${f.id}`} label={label} required={f.isRequired} isAr={isAr ?? false}
+              value={typeof val === 'string' ? val : ''} options={referenceOptions} onChange={(value) => onChange(f.id, value)} />;
+          }
 
           if (f.fieldType === 'TEXTAREA') {
             return (

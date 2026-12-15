@@ -2,7 +2,8 @@ import React from 'react';
 import Link from 'next/link';
 import { headers } from 'next/headers';
 import { ArrowLeft, FileText, Send, Paperclip, MessageSquare, History, UserPlus, Clock, Star, AlertCircle, CheckCircle2, ChevronRight, ChevronDown, User } from 'lucide-react';
-import { getTicketDetails, getTicketOptions } from '../../../../lib/staff-internal-tickets-actions';
+import { getDepartmentFormFields, getTicketDetails, getTicketOptions } from '../../../../lib/staff-internal-tickets-actions';
+import { canEditTicketFields, emptyReferenceOptions, isReferenceField } from '../../../../lib/ticket-field-values';
 import { getStaffSessionPrincipal } from '../../../../lib/staff-session-api';
 import { resolveLocale } from '../../../../i18n/staff-shell';
 import { internalTicketStatusLabel } from '../../../../i18n/domain-labels';
@@ -11,6 +12,7 @@ import { staffDetailBackHref } from '../../../../lib/staff-report-navigation';
 import { staffNavigationText } from '../../../../i18n/staff-navigation';
 import { TicketActionButtons } from './ticket-action-buttons';
 import { TicketNoteForm } from './ticket-note-form';
+import { TicketDepartmentFields } from './ticket-department-fields';
 import { TicketStopwatch } from '../ticket-stopwatch';
 import { TicketStatusExplanation } from './ticket-status-explanation';
 import { workingNotesText } from '../../../../i18n/staff-working-notes';
@@ -33,6 +35,11 @@ export default async function TicketDetailPage({ params, searchParams }: {
     getTicketDetails(id),
     getTicketOptions()
   ]);
+
+  const ticketFieldDefs = [...(ticket?.targetDepartment?.ticketCustomFields ?? [])].sort((a: any, b: any) => a.order - b.order);
+  const referenceOptions = ticketFieldDefs.some((field: any) => field.isActive && isReferenceField(field))
+    ? (await getDepartmentFormFields(ticket.targetDepartmentId)).referenceOptions ?? emptyReferenceOptions
+    : emptyReferenceOptions;
 
   if (!ticket) {
     return <div className="space-y-4 p-8 text-center text-content-muted"><Link data-preserve-client-navigation href={backHref} className="inline-flex items-center gap-2 font-semibold text-brand hover:underline"><ArrowLeft className="size-4 rtl:rotate-180" />{backLabel}</Link><p>{isAr ? 'لم يتم العثور على التذكرة' : 'Ticket not found'}</p></div>;
@@ -146,29 +153,14 @@ export default async function TicketDetailPage({ params, searchParams }: {
               </div>
             )}
 
-            {ticket.customFields && typeof ticket.customFields === 'object' && Object.keys(ticket.customFields).length > 0 && (
-              <div className="mt-4 flex flex-col gap-2 rounded-xl border border-line-subtle bg-surface-canvas/40 p-4">
-                <span className="text-xs font-bold text-content-muted uppercase tracking-wider">
-                  {isAr ? 'بيانات إضافية مطلوبة من القسم' : 'Department Custom Fields'}
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                  {Object.entries(ticket.customFields).map(([fieldId, val]) => {
-                    const def = ticket.targetDepartment?.ticketCustomFields?.find(
-                      (f: any) => f.id === fieldId || f.nameEn === fieldId
-                    );
-                    const label = isAr && def?.nameAr ? def.nameAr : (def?.nameEn || fieldId);
-                    return (
-                      <div key={fieldId} className="flex flex-col rounded-lg bg-surface p-2.5 border border-line-subtle">
-                        <span className="text-[11px] font-bold text-content-muted">{label}</span>
-                        <span className="text-sm font-semibold text-content-strong break-words">
-                          {typeof val === 'boolean' ? (val ? 'Yes' : 'No') : String(val ?? '-')}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            <TicketDepartmentFields
+              ticketId={ticket.id}
+              isAr={isAr}
+              canEdit={canEditTicketFields(principal, ticket.targetDepartmentId)}
+              fields={ticketFieldDefs}
+              values={ticket.customFields && typeof ticket.customFields === 'object' && !Array.isArray(ticket.customFields) ? ticket.customFields : {}}
+              referenceOptions={referenceOptions}
+            />
           </div>
           
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-x-4 gap-y-6 border-t border-line-subtle bg-surface-canvas/20 p-5">
