@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
-import { RbacGuard, Roles, SessionAuthGuard } from '../../core/auth.guard.js';
+import { SessionAuthGuard } from '../../core/auth.guard.js';
+import { SettingPermission, SettingPermissionGuard } from '../../core/setting-permission.guard.js';
 import { CsrfGuard } from '../../core/csrf.guard.js';
 import type { AuthenticatedRequest } from '../../core/auth.guard.js';
 import { ServiceBookingsService } from './service-bookings.service.js';
@@ -31,24 +32,24 @@ export class ServiceBookingsController {
   ) {}
 
   @Get('centers/:centerId/closures')
-  @UseGuards(SessionAuthGuard, RbacGuard)
-  @Roles('ADMIN')
+  @UseGuards(SessionAuthGuard, SettingPermissionGuard)
+  @SettingPermission('BOOKING_CALENDAR_MANAGE')
   listClosures(@Req() req: AuthenticatedRequest, @Param('centerId') centerId: string) {
     if (!this.closuresService || !req.principal) throw new Error('Booking closures service is unavailable');
     return this.closuresService.list(centerId, req.principal);
   }
 
   @Post('centers/:centerId/closures')
-  @UseGuards(SessionAuthGuard, RbacGuard, CsrfGuard)
-  @Roles('ADMIN')
+  @UseGuards(SessionAuthGuard, SettingPermissionGuard, CsrfGuard)
+  @SettingPermission('BOOKING_CALENDAR_MANAGE')
   createClosure(@Req() req: AuthenticatedRequest, @Param('centerId') centerId: string, @Body() body: unknown) {
     if (!this.closuresService || !req.principal) throw new Error('Booking closures service is unavailable');
     return this.closuresService.create(parseCreateServiceBookingClosureBody(body, centerId), req.principal);
   }
 
   @Delete('centers/:centerId/closures/:id')
-  @UseGuards(SessionAuthGuard, RbacGuard, CsrfGuard)
-  @Roles('ADMIN')
+  @UseGuards(SessionAuthGuard, SettingPermissionGuard, CsrfGuard)
+  @SettingPermission('BOOKING_CALENDAR_MANAGE')
   deleteClosure(@Req() req: AuthenticatedRequest, @Param('centerId') centerId: string, @Param('id') id: string) {
     if (!this.closuresService || !req.principal) throw new Error('Booking closures service is unavailable');
     return this.closuresService.delete(centerId, id, req.principal);
@@ -62,8 +63,8 @@ export class ServiceBookingsController {
   }
 
   @Post('centers/:centerId/lanes')
-  @UseGuards(SessionAuthGuard, RbacGuard, CsrfGuard)
-  @Roles('ADMIN')
+  @UseGuards(SessionAuthGuard, SettingPermissionGuard, CsrfGuard)
+  @SettingPermission('BOOKING_LANES_MANAGE')
   async upsertBookingLane(@Req() req: AuthenticatedRequest, @Param('centerId') centerId: string, @Body() body: unknown) {
     if (!this.lanesService || !req.principal) throw new Error('Booking lanes service is unavailable');
     return this.lanesService.upsert(parseUpsertServiceBookingLaneBody({ ...(body as object), serviceCenterId: centerId }), req.principal);
@@ -218,14 +219,14 @@ export class ServiceBookingsController {
   @UseGuards(SessionAuthGuard)
   async getSmsReminderSettings(@Req() req: AuthenticatedRequest) {
     if (!this.smsSettingsService) throw new Error('SMS reminder settings service is unavailable');
-    return this.smsSettingsService.read(req.principal?.userId ?? null, req.principal?.roleCode);
+    return this.smsSettingsService.read(req.principal?.userId ?? null, req.principal?.roleCode, req.principal?.permissions);
   }
 
   @Put('settings/sms-reminder')
   @UseGuards(SessionAuthGuard, CsrfGuard)
   async updateSmsReminderSettings(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     if (!this.smsSettingsService) throw new Error('SMS reminder settings service is unavailable');
-    return this.smsSettingsService.update(body, req.principal?.userId ?? null, req.principal?.roleCode);
+    return this.smsSettingsService.update(body, req.principal?.userId ?? null, req.principal?.roleCode, req.principal?.permissions);
   }
 
   // ── Appointments ──────────────────────────────────────────────────────────

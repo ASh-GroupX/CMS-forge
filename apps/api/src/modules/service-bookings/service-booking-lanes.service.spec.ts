@@ -48,13 +48,39 @@ test('stale lane edits return a conflict', async () => {
     (error: any) => error?.code === 'CONFLICT');
 });
 
-test('lane write route requires session, Admin RBAC, and CSRF guards', () => {
+test('lane write route requires session, booking lanes permission, and CSRF guards', () => {
   const guards = Reflect.getMetadata('__guards__', ServiceBookingsController.prototype.upsertBookingLane) as Array<{ name: string }>;
-  assert.deepEqual(guards.map((guard) => guard.name), ['SessionAuthGuard', 'RbacGuard', 'CsrfGuard']);
-  assert.deepEqual(Reflect.getMetadata('cms:auto:roles', ServiceBookingsController.prototype.upsertBookingLane), ['ADMIN']);
+  assert.deepEqual(guards.map((guard) => guard.name), ['SessionAuthGuard', 'SettingPermissionGuard', 'CsrfGuard']);
+  assert.equal(Reflect.getMetadata('cms:auto:setting-permission', ServiceBookingsController.prototype.upsertBookingLane), 'BOOKING_LANES_MANAGE');
+});
+
+test('a non-Admin role with BOOKING_LANES_MANAGE can create a lane and see inactive lanes', async () => {
+  const lanesManager = { ...staff, permissions: ['STAFF_LOGIN', 'BOOKING_LANES_MANAGE'] };
+  const repository = {
+    transaction: async (work: (client: unknown) => Promise<unknown>) => work({}),
+    findCenter: async () => ({ id: 'center-main' }),
+    create: async (values: any) => ({ id: 'lane-2', ...values }),
+    list: async (_center: string, activeOnly: boolean) => ({ activeOnly }),
+  };
+  const service = new ServiceBookingLanesService(repository as any, { record: async () => undefined } as any);
+  assert.equal((await service.upsert(laneInput, lanesManager)).id, 'lane-2');
+  assert.deepEqual(await service.list('center-main', true, lanesManager), { activeOnly: false });
+  assert.throws(() => service.list('center-main', true, staff), (error: any) => error?.code === 'RBAC_FORBIDDEN');
 });
 
 test('lane color accepts only the configured palette', () => {
   assert.equal(parseUpsertServiceBookingLaneBody(laneInput).color, 'amber');
   assert.throws(() => parseUpsertServiceBookingLaneBody({ ...laneInput, color: '#ff0000' }), /Invalid booking lane/);
+});
+
+test('booking user rules and SMS settings accept ADMIN, the new permission, or the legacy per-user rule', async () => {
+  const { UserBookingRulesService } = await import('./user-booking-rules.service.js');
+  const rules = new Map<string, any>([['legacy-1', { canManageSettings: true }], ['staff-1', { canManageSettings: false }]]);
+  const prisma = { userBookingRule: { findUnique: async ({ where }: any) => rules.get(where.userId) ?? null } };
+  const service = new UserBookingRulesService(prisma as any);
+  await service.checkSettingsAccess('admin-1', 'ADMIN', [], 'BOOKING_USER_RULES_MANAGE');
+  await service.checkSettingsAccess('staff-1', 'CR_OFFICER', ['BOOKING_USER_RULES_MANAGE'], 'BOOKING_USER_RULES_MANAGE');
+  await service.checkSettingsAccess('legacy-1', 'CR_OFFICER', [], 'BOOKING_SMS_MANAGE');
+  await assert.rejects(service.checkSettingsAccess('staff-1', 'CR_OFFICER', ['BOOKING_SETTINGS_MANAGE'], 'BOOKING_SMS_MANAGE'));
+  await assert.rejects(service.checkSettingsAccess('staff-1', 'CR_OFFICER', ['BOOKING_SMS_MANAGE'], 'BOOKING_USER_RULES_MANAGE'));
 });

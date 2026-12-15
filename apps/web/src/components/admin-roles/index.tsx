@@ -120,7 +120,7 @@ function permissionGroup(code: string): keyof (typeof adminRolesText)['en']['per
   if (code.startsWith('CASE_')) return 'cases';
   if (code.startsWith('ASSIGNMENT_')) return 'assignments';
   if (code.startsWith('REPORT_') || code.startsWith('AUDIT_')) return 'reporting';
-  if (/^(USERS|ROLES|MASTER_DATA|SLA|NOTIFICATIONS|INTEGRATIONS|COMMUNICATION_GROUPS)_/.test(code)) return 'administration';
+  if (/^(USERS|ROLES|MASTER_DATA|SLA|NOTIFICATIONS|INTEGRATIONS|COMMUNICATION_GROUPS|PORTAL_INTAKE)_/.test(code)) return 'administration';
   return 'other';
 }
 

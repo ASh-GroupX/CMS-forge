@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException, Inject, HttpStatus,
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { AppException } from '../../core/http-kernel.js';
+import { canManageSetting } from '../../core/setting-permission.guard.js';
 import { InternalTicketsRepository } from './internal-tickets.repository.js';
 import { InternalTicketStatus, InternalTicketPriority } from '@prisma/client';
 import { CreateInternalTicketDto } from './dto/create-internal-ticket.dto.js';
@@ -595,7 +596,7 @@ export class InternalTicketsService {
   }
 
   async getSettingsReasons(type: string, departmentId: string, principal: any) {
-    if (principal.roleCode !== 'ADMIN') throw new BadRequestException('Unauthorized');
+    if (!canManageSetting(principal, 'TICKET_REASONS_MANAGE')) throw new BadRequestException('Unauthorized');
     if (!departmentId) return [];
     return this.repository.transaction(async (tx) => {
       const where = { departmentId };
@@ -608,7 +609,7 @@ export class InternalTicketsService {
   }
 
   async createSettingsReason(type: string, dto: any, principal: any) {
-    if (principal.roleCode !== 'ADMIN') throw new BadRequestException('Unauthorized');
+    if (!canManageSetting(principal, 'TICKET_REASONS_MANAGE')) throw new BadRequestException('Unauthorized');
     if (!dto.departmentId) throw new BadRequestException('departmentId is required');
     return this.repository.transaction(async (tx) => {
       const data = { reasonEn: dto.reasonEn, reasonAr: dto.reasonAr, departmentId: dto.departmentId, order: 0, isActive: true };
@@ -620,7 +621,7 @@ export class InternalTicketsService {
   }
 
   async updateSettingsReason(type: string, id: string, dto: any, principal: any) {
-    if (principal.roleCode !== 'ADMIN') throw new BadRequestException('Unauthorized');
+    if (!canManageSetting(principal, 'TICKET_REASONS_MANAGE')) throw new BadRequestException('Unauthorized');
     return this.repository.transaction(async (tx) => {
       const data = { reasonEn: dto.reasonEn, reasonAr: dto.reasonAr };
       if (type === 'waiting') return tx.ticketWaitingReason.update({ where: { id }, data });
@@ -631,7 +632,7 @@ export class InternalTicketsService {
   }
 
   async deleteSettingsReason(type: string, id: string, principal: any) {
-    if (principal.roleCode !== 'ADMIN') throw new BadRequestException('Unauthorized');
+    if (!canManageSetting(principal, 'TICKET_REASONS_MANAGE')) throw new BadRequestException('Unauthorized');
     return this.repository.transaction(async (tx) => {
       if (type === 'waiting') return tx.ticketWaitingReason.delete({ where: { id } });
       if (type === 'resolution') return tx.ticketResolutionReason.delete({ where: { id } });
@@ -646,7 +647,7 @@ export class InternalTicketsService {
   }
 
   async getSettingsRouting(departmentId: string, principal: any) {
-    if (principal.roleCode !== 'ADMIN' && principal.departmentId !== departmentId) {
+    if (!canManageSetting(principal, 'TICKET_ROUTING_MANAGE') && principal.departmentId !== departmentId) {
       throw new BadRequestException('Unauthorized');
     }
     return this.repository.transaction(async (tx) => {
@@ -666,7 +667,7 @@ export class InternalTicketsService {
   }
 
   async updateSettingsRouting(departmentId: string, dto: any, principal: any) {
-    if (principal.roleCode !== 'ADMIN') throw new BadRequestException('Unauthorized');
+    if (!canManageSetting(principal, 'TICKET_ROUTING_MANAGE')) throw new BadRequestException('Unauthorized');
     return this.repository.transaction(async (tx) => {
       const allowedSendToDepartmentIds = Array.isArray(dto.allowedSendToDepartmentIds)
         ? dto.allowedSendToDepartmentIds.filter((id: unknown): id is string => typeof id === 'string')
@@ -697,7 +698,7 @@ export class InternalTicketsService {
       const [config, customFields] = await Promise.all([
         tx.departmentTicketFormConfig.findUnique({ where: { departmentId } }),
         tx.departmentTicketCustomField.findMany({
-          where: { departmentId, ...(principal.roleCode === 'ADMIN' ? {} : { isActive: true }) },
+          where: { departmentId, ...(canManageSetting(principal, 'TICKET_FIELDS_MANAGE') ? {} : { isActive: true }) },
           orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
         }),
       ]);
@@ -725,7 +726,7 @@ export class InternalTicketsService {
   }
 
   async updateDepartmentFormConfig(departmentId: string, dto: any, principal: any) {
-    if (principal.roleCode !== 'ADMIN') throw new BadRequestException('Unauthorized');
+    if (!canManageSetting(principal, 'TICKET_FIELDS_MANAGE')) throw new BadRequestException('Unauthorized');
     return this.repository.transaction(async (tx) => {
       return tx.departmentTicketFormConfig.upsert({
         where: { departmentId },
@@ -757,7 +758,7 @@ export class InternalTicketsService {
   }
 
   async createDepartmentCustomField(departmentId: string, dto: any, principal: any) {
-    if (principal.roleCode !== 'ADMIN') throw new BadRequestException('Unauthorized');
+    if (!canManageSetting(principal, 'TICKET_FIELDS_MANAGE')) throw new BadRequestException('Unauthorized');
     if (!dto.nameEn?.trim() || !dto.nameAr?.trim() || !dto.fieldType) {
       throw new BadRequestException('English name, Arabic name, and field type are required.');
     }
@@ -785,7 +786,7 @@ export class InternalTicketsService {
   }
 
   async updateDepartmentCustomField(departmentId: string, fieldId: string, dto: any, principal: any) {
-    if (principal.roleCode !== 'ADMIN') throw new BadRequestException('Unauthorized');
+    if (!canManageSetting(principal, 'TICKET_FIELDS_MANAGE')) throw new BadRequestException('Unauthorized');
     return this.repository.transaction(async (tx) => {
       const field = await tx.departmentTicketCustomField.findFirst({
         where: { id: fieldId, departmentId },
@@ -817,7 +818,7 @@ export class InternalTicketsService {
   }
 
   async deleteDepartmentCustomField(departmentId: string, fieldId: string, principal: any) {
-    if (principal.roleCode !== 'ADMIN') throw new BadRequestException('Unauthorized');
+    if (!canManageSetting(principal, 'TICKET_FIELDS_MANAGE')) throw new BadRequestException('Unauthorized');
     return this.repository.transaction(async (tx) => {
       return tx.departmentTicketCustomField.deleteMany({
         where: { id: fieldId, departmentId },
@@ -826,7 +827,7 @@ export class InternalTicketsService {
   }
 
   async getUserTicketRules(userId: string, principal: any) {
-    if (principal.roleCode !== 'ADMIN' && principal.userId !== userId) {
+    if (!canManageSetting(principal, 'TICKET_USER_RULES_MANAGE') && principal.userId !== userId) {
       throw new BadRequestException('Unauthorized');
     }
     return this.repository.transaction(async (tx) => {
@@ -845,7 +846,7 @@ export class InternalTicketsService {
   }
 
   async updateUserTicketRules(userId: string, dto: any, principal: any) {
-    if (principal.roleCode !== 'ADMIN') throw new BadRequestException('Unauthorized');
+    if (!canManageSetting(principal, 'TICKET_USER_RULES_MANAGE')) throw new BadRequestException('Unauthorized');
     return this.repository.transaction(async (tx) => {
       return tx.userTicketRule.upsert({
         where: { userId },
@@ -871,7 +872,7 @@ export class InternalTicketsService {
   }
 
   async getAllUsersRules(principal: any) {
-    if (principal.roleCode !== 'ADMIN') throw new BadRequestException('Unauthorized');
+    if (!canManageSetting(principal, 'TICKET_USER_RULES_MANAGE')) throw new BadRequestException('Unauthorized');
     return this.repository.transaction(async (tx) => {
       return tx.user.findMany({
         where: { isActive: true },

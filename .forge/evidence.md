@@ -16083,3 +16083,38 @@ verification results and reviewer-tier limitation remain unchanged.
     and Arabic screenshots inspected.
   - Not Run: reports still count tickets closed without completion together with approved
     ones in "resolved/closed" totals (unchanged on purpose; separate follow-up if wanted).
+
+
+## Admin hub page permissions (2026-12-15)
+- Risk: Medium (RBAC change; additive migration granting only ADMIN). Jordan CMS only.
+- Status: Passed locally; Not Run on staging/production (not deployed).
+- Requirement IDs: REQ-RBAC-001, REQ-ADMIN-001, REQ-BOOK-LANE-001, REQ-BOOK-CALENDAR-001,
+  REQ-BOOK-SMS-001, METHOD-AUDIT-001, METHOD-TEST-001
+- Change: admin hub areas that were hard-coded to the ADMIN role now each have an assignable
+  permission, with an English and Arabic explanation in the roles editor naming the admin hub
+  page and tab: TICKET_REASONS_MANAGE, TICKET_ROUTING_MANAGE, TICKET_FIELDS_MANAGE,
+  TICKET_USER_RULES_MANAGE, BOOKING_LANES_MANAGE, BOOKING_CALENDAR_MANAGE,
+  BOOKING_USER_RULES_MANAGE, BOOKING_SMS_MANAGE, PORTAL_INTAKE_MANAGE. The migration grants them
+  to ADMIN only, and every check still lets ADMIN through, so no role gains or loses access until
+  someone assigns them. The per-user booking rule "manage settings" keeps working for booking
+  user rules and SMS reminders. Data API keys now follow INTEGRATIONS_MANAGE (ADMIN-only by
+  default) instead of also requiring the ADMIN role. Admin hub pages open for any of their
+  permissions; SLA Policies also opens for SLA_MANAGE. Denied settings routes write a
+  permission_forbidden audit entry (new SettingPermissionGuard).
+- Verification:
+  - Passed: lint, typecheck, prisma:validate, openapi:check; prisma role-permissions 3/3.
+  - Passed: test:api service-bookings 60/60 (5 new), internal-tickets 51/51 (3 new),
+    integrations 54/54, portal 32/32, admin 46/46, rbac 2/2, security 4/4;
+    test:web shell 279/279 (4 new), localization 13/13.
+  - Passed: all migrations on PostgreSQL 16; the new one is idempotent and grants only ADMIN.
+  - Passed: local built API + seed: CR_MANAGER denied booking calendar/ticket reasons/booking
+    user rules as before; ADMIN unchanged (200s, incl. data API keys); a custom role holding only
+    BOOKING_CALENDAR_MANAGE + TICKET_REASONS_MANAGE could list/add/remove closures and add/list
+    close reasons, and was still denied lanes, routing and booking user rules; no CSRF 403;
+    permission_forbidden audit rows written.
+  - Passed: roles editor rendered in English and Arabic and screenshots inspected.
+  - Not Run: Next.js admin hub page rendered for a non-admin session (covered by unit tests of
+    the page catalog rules only).
+  - Needs Human Review: some admin hub endpoints have no server permission check at all
+    (service centers, car models, maintenance types, working hours, complaint settings,
+    complaint templates). Left unchanged so no current user loses access; separate follow-up.

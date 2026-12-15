@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { StaffPrincipal } from '../../core/auth.guard.js';
+import { canManageSetting } from '../../core/setting-permission.guard.js';
 import { AuditService } from '../../core/audit.service.js';
 import { AppException } from '../../core/http-kernel.js';
 import type { UpsertServiceBookingLaneDto } from './dto/service-booking-lane.dto.js';
@@ -14,12 +15,12 @@ export class ServiceBookingLanesService {
   ) {}
 
   list(serviceCenterId: string, includeInactive: boolean, actor: StaffPrincipal) {
-    if (includeInactive && actor.roleCode !== 'ADMIN') forbidden();
+    if (includeInactive && !canManageSetting(actor, 'BOOKING_LANES_MANAGE')) forbidden();
     return this.repository.list(serviceCenterId, !includeInactive);
   }
 
   async upsert(dto: UpsertServiceBookingLaneDto, actor: StaffPrincipal) {
-    if (actor.roleCode !== 'ADMIN') forbidden();
+    if (!canManageSetting(actor, 'BOOKING_LANES_MANAGE')) forbidden();
     try {
       return await this.repository.transaction(async (client) => {
       const center = await this.repository.findCenter(dto.serviceCenterId, client);

@@ -26,28 +26,29 @@ export const ROUTE_NAV_MAP: Array<{ prefix: string; key: StaffNavKey; defaultPat
 ];
 
 export const ADMIN_SECTIONS = [
-  { key: 'admin:portal-intake', path: '/admin/portal-intake', labelEn: 'QR complaint intake', labelAr: 'استقبال شكاوى QR', requiredPerm: 'MASTER_DATA_MANAGE' },
-  { key: 'admin:users', path: '/admin/users', labelEn: 'Users & Staff', labelAr: 'المستخدمين والموظفين', requiredPerm: 'USERS_MANAGE' },
-  { key: 'admin:roles', path: '/admin/roles', labelEn: 'Roles & Permissions', labelAr: 'الأدوار والصلاحيات', requiredPerm: 'ROLES_MANAGE' },
-  { key: 'admin:branches', path: '/admin/branches', labelEn: 'Branches', labelAr: 'الفروع', requiredPerm: 'MASTER_DATA_MANAGE' },
-  { key: 'admin:categories', path: '/admin/categories', labelEn: 'Complaint Categories', labelAr: 'تصنيفات الشكاوى', requiredPerm: 'MASTER_DATA_MANAGE' },
-  { key: 'admin:sla', path: '/admin/sla', labelEn: 'SLA Policies', labelAr: 'سياسات مستوى الخدمة SLA', requiredPerm: 'MASTER_DATA_MANAGE' },
-  { key: 'admin:notification-templates', path: '/admin/notification-templates', labelEn: 'Notification Templates', labelAr: 'قوالب الإشعارات', requiredPerm: 'NOTIFICATIONS_MANAGE' },
-  { key: 'admin:standard-problems', path: '/admin/standard-problems', labelEn: 'Standard Problems', labelAr: 'المشكلات الشائعة', requiredPerm: 'MASTER_DATA_MANAGE' },
-  { key: 'admin:complaint-templates', path: '/admin/complaint-templates', labelEn: 'Complaint Templates', labelAr: 'قوالب الردود للشكاوى', requiredPerm: 'MASTER_DATA_MANAGE' },
-  { key: 'admin:ticket-settings', path: '/admin/ticket-settings', labelEn: 'Ticket Settings', labelAr: 'إعدادات التذاكر الداخلية', requiredPerm: 'TICKET_SETTINGS_MANAGE' },
-  { key: 'admin:internal-tickets', path: '/admin/internal-tickets', labelEn: 'Internal Tickets Admin', labelAr: 'إدارة التذاكر الداخلية', requiredPerm: 'TICKET_SETTINGS_MANAGE' },
-  { key: 'admin:complaint-settings', path: '/admin/complaint-settings', labelEn: 'Complaint Settings', labelAr: 'إعدادات الشكاوى', requiredPerm: 'COMPLAINT_SETTINGS_MANAGE' },
-  { key: 'admin:booking-settings', path: '/admin/booking-settings', labelEn: 'Service Booking Settings', labelAr: 'إعدادات حجز الصيانة', requiredPerm: 'BOOKING_SETTINGS_MANAGE' },
-  { key: 'admin:api-keys', path: '/admin/api-keys', labelEn: 'External Data API', labelAr: 'واجهة بيانات النظام', requiredPerm: 'INTEGRATIONS_MANAGE' },
+  { key: 'admin:portal-intake', path: '/admin/portal-intake', labelEn: 'QR complaint intake', labelAr: 'استقبال شكاوى QR', requiredPerms: ['PORTAL_INTAKE_MANAGE'] },
+  { key: 'admin:users', path: '/admin/users', labelEn: 'Users & Staff', labelAr: 'المستخدمين والموظفين', requiredPerms: ['USERS_MANAGE'] },
+  { key: 'admin:roles', path: '/admin/roles', labelEn: 'Roles & Permissions', labelAr: 'الأدوار والصلاحيات', requiredPerms: ['ROLES_MANAGE'] },
+  { key: 'admin:branches', path: '/admin/branches', labelEn: 'Branches', labelAr: 'الفروع', requiredPerms: ['MASTER_DATA_MANAGE'] },
+  { key: 'admin:categories', path: '/admin/categories', labelEn: 'Complaint Categories', labelAr: 'تصنيفات الشكاوى', requiredPerms: ['MASTER_DATA_MANAGE'] },
+  { key: 'admin:sla', path: '/admin/sla', labelEn: 'SLA Policies', labelAr: 'سياسات مستوى الخدمة SLA', requiredPerms: ['MASTER_DATA_MANAGE', 'SLA_MANAGE'] },
+  { key: 'admin:notification-templates', path: '/admin/notification-templates', labelEn: 'Notification Templates', labelAr: 'قوالب الإشعارات', requiredPerms: ['NOTIFICATIONS_MANAGE'] },
+  { key: 'admin:standard-problems', path: '/admin/standard-problems', labelEn: 'Standard Problems', labelAr: 'المشكلات الشائعة', requiredPerms: ['MASTER_DATA_MANAGE'] },
+  { key: 'admin:complaint-templates', path: '/admin/complaint-templates', labelEn: 'Complaint Templates', labelAr: 'قوالب الردود للشكاوى', requiredPerms: ['MASTER_DATA_MANAGE'] },
+  { key: 'admin:ticket-settings', path: '/admin/ticket-settings', labelEn: 'Ticket Settings', labelAr: 'إعدادات التذاكر الداخلية', requiredPerms: ['TICKET_SETTINGS_MANAGE', 'TICKET_REASONS_MANAGE', 'TICKET_ROUTING_MANAGE'] },
+  { key: 'admin:internal-tickets', path: '/admin/internal-tickets', labelEn: 'Internal Tickets Admin', labelAr: 'إدارة التذاكر الداخلية', requiredPerms: ['TICKET_SETTINGS_MANAGE', 'TICKET_FIELDS_MANAGE', 'TICKET_USER_RULES_MANAGE'] },
+  { key: 'admin:complaint-settings', path: '/admin/complaint-settings', labelEn: 'Complaint Settings', labelAr: 'إعدادات الشكاوى', requiredPerms: ['COMPLAINT_SETTINGS_MANAGE'] },
+  { key: 'admin:booking-settings', path: '/admin/booking-settings', labelEn: 'Service Booking Settings', labelAr: 'إعدادات حجز الصيانة', requiredPerms: ['BOOKING_SETTINGS_MANAGE', 'BOOKING_LANES_MANAGE', 'BOOKING_CALENDAR_MANAGE', 'BOOKING_USER_RULES_MANAGE', 'BOOKING_SMS_MANAGE'] },
+  { key: 'admin:api-keys', path: '/admin/api-keys', labelEn: 'External Data API', labelAr: 'واجهة بيانات النظام', requiredPerms: ['INTEGRATIONS_MANAGE'] },
 ] as const;
 
 export function canManagePortalIntake(
   roleCode?: string,
   viewMode?: string | null,
   allowedNavKeys?: readonly string[] | null,
+  permissions?: readonly string[] | null,
 ): boolean {
-  return roleCode === 'ADMIN' ||
+  return roleCode === 'ADMIN' || Boolean(permissions?.includes('PORTAL_INTAKE_MANAGE')) ||
     (viewMode === 'CUSTOM' && Boolean(allowedNavKeys?.includes('admin') && allowedNavKeys.includes('admin:portal-intake')));
 }
 
@@ -59,7 +60,7 @@ export function canAccessAdminSection(
   viewMode?: string | null,
 ): boolean {
   if (sectionKey === 'admin:portal-intake') {
-    return canManagePortalIntake(roleCode, viewMode, allowedNavKeys);
+    return canManagePortalIntake(roleCode, viewMode, allowedNavKeys, permissions);
   }
   if (sectionKey === 'admin:api-keys' && !permissions?.includes('INTEGRATIONS_MANAGE')) return false;
   if (!roleCode && !permissions && (!allowedNavKeys || allowedNavKeys.length === 0)) {
@@ -82,7 +83,7 @@ export function canAccessAdminSection(
   if (!permissions) return false;
   const section = ADMIN_SECTIONS.find((s) => s.key === sectionKey);
   if (!section) return false;
-  return permissions.includes(section.requiredPerm);
+  return section.requiredPerms.some((permission) => permissions.includes(permission));
 }
 
 export function shouldRedirectStaffRoute(hasPrincipal: boolean, pathname: string): boolean {
@@ -132,15 +133,7 @@ export function navForPrincipal(
 ): readonly StaffNavKey[] {
   const has = (permission: string) => permissions.includes(permission);
   const base = ROLE_NAV[roleCode] ?? (roleCode === 'CR_OFFICER' ? STAFF_NAV : [...STAFF_NAV, 'audit' as const]);
-  const hasAdminPerm =
-    has('USERS_MANAGE') ||
-    has('ROLES_MANAGE') ||
-    has('MASTER_DATA_MANAGE') ||
-    has('NOTIFICATIONS_MANAGE') ||
-    has('BOOKING_SETTINGS_MANAGE') ||
-    has('INTEGRATIONS_MANAGE') ||
-    has('COMPLAINT_SETTINGS_MANAGE') ||
-    has('TICKET_SETTINGS_MANAGE');
+  const hasAdminPerm = ADMIN_SECTIONS.some((section) => section.requiredPerms.some(has));
   const hasAdminNavKey = Boolean(
     userRules?.allowedNavKeys?.some((k) => k === 'admin' || k.startsWith('admin:')),
   );
