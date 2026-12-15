@@ -16105,7 +16105,7 @@ verification results and reviewer-tier limitation remain unchanged.
   - Passed: lint, typecheck, prisma:validate, openapi:check; prisma role-permissions 3/3.
   - Passed: test:api service-bookings 60/60 (5 new), internal-tickets 51/51 (3 new),
     integrations 54/54, portal 32/32, admin 46/46, rbac 2/2, security 4/4;
-    test:web shell 279/279 (4 new), localization 13/13.
+    test:web shell 275/275 (4 new), localization 13/13.
   - Passed: all migrations on PostgreSQL 16; the new one is idempotent and grants only ADMIN.
   - Passed: local built API + seed: CR_MANAGER denied booking calendar/ticket reasons/booking
     user rules as before; ADMIN unchanged (200s, incl. data API keys); a custom role holding only
