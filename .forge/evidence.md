@@ -16051,3 +16051,35 @@ verification results and reviewer-tier limitation remain unchanged.
     test:ticket-phone:browser (existing create-path proof, unchanged) and local browser
     8/8: create warning + link + different-problem button; edit warning lists only the
     other ticket; unconfirmed save refused; confirmed save stored and recorded in activity.
+
+## Close internal tickets without completing them - 2026-12-15
+
+- Risk: Medium (additive migration, new RBAC-scoped state change). Jordan CMS only.
+- Status: Passed locally; Not Run on staging/production (not deployed).
+- Requirement IDs: REQ-RBAC-001, METHOD-AUDIT-001, METHOD-API-001, METHOD-TEST-001, UI-DESIGN-001
+- Change: new admin-managed `ticket_close_reasons` list per department (Admin hub, Internal
+  Ticket Settings, Close Reasons tab) and nullable `internal_tickets.close_reason_id` /
+  `close_details`. New `POST /internal-tickets/:id/close` (session + CSRF): admins, and
+  `TICKET_VIEW_DEPARTMENT` holders of the handling or requesting department whose ticket rule
+  `canCloseDirectly` is on, close a NEW/ASSIGNED/IN_PROGRESS/WAITING/RESOLVED/REJECTED ticket
+  with an active close reason of either department. The ticket gets the existing `CLOSED`
+  status (so queues, SLA timers, reports, filters and Reopen treat it as finished, unchanged)
+  plus the close reason, a `CLOSED_NOT_COMPLETED` activity and an
+  `internal_ticket_closed_not_completed` audit entry in one transaction. The UI labels it
+  "Closed – Not Completed" / "مغلقة – غير مكتملة" with the reason; approved tickets carry no
+  reason and keep their exact previous label. Reopen clears the close reason. A used close
+  reason is deactivated instead of deleted so the ticket keeps it.
+- Verification:
+  - Passed: lint, typecheck, prisma:validate, openapi:check, root tests 79/79 (local Playwright
+    browser path symlinked; environment only).
+  - Passed: test:api internal-tickets 48/48 (7 new), reports 54/54, assignments 9/9;
+    test:web shell 271/271 (4 new), api-client 120/120, localization 13/13.
+  - Passed: local end-to-end on PostgreSQL 16 with all migrations (new one applied cleanly)
+    + seed, real API and web: admin added Service close reasons; Service manager closed a
+    NEW ticket (201, CLOSED, reason stored, activity + audit rows written); closing again 409
+    TICKET_NOT_CLOSABLE; Service officer 403; Parts manager 403; no session 401; no CSRF 403;
+    no reason 400. A ticket completed the normal way (accept, resolve, approve) still shows
+    "Closed" with its resolution and no close reason. Officer sees no Close button. English
+    and Arabic screenshots inspected.
+  - Not Run: reports still count tickets closed without completion together with approved
+    ones in "resolved/closed" totals (unchanged on purpose; separate follow-up if wanted).

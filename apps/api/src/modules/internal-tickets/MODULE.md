@@ -23,11 +23,14 @@ module's boundary so you can work in a fresh context without scanning the tree.
 - `ticket_ratings`
 - `ticket_categories`
 - `ticket_waiting_reasons`
+- `ticket_close_reasons` (admin-managed reasons for closing a ticket without completing it;
+  a reason already used by a ticket is deactivated, never deleted)
 - `ticket_sla_options`
 - `ticket_customer_phones` (normalized department phone-rule values; scoped lookups)
 - `department_ticket_custom_fields`
 - `audit_logs` (append-only phone-rule ticket creation audit in the create transaction,
-  and `internal_ticket_fields_update` when a manager edits department field values)
+  `internal_ticket_fields_update` when a manager edits department field values, and
+  `internal_ticket_closed_not_completed` when a ticket is closed without completing it)
 
 ## Reads (no writes)
 

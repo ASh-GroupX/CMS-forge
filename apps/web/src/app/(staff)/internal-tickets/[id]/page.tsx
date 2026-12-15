@@ -7,6 +7,7 @@ import { canEditTicketFields, emptyReferenceOptions, isReferenceField } from '..
 import { getStaffSessionPrincipal } from '../../../../lib/staff-session-api';
 import { resolveLocale } from '../../../../i18n/staff-shell';
 import { internalTicketStatusLabel } from '../../../../i18n/domain-labels';
+import { internalTicketStatusLabelFor, ticketCloseText } from '../../../../i18n/staff-ticket-close';
 import { reportsAnalyticsI18n } from '../../../../i18n/staff-reports-analytics';
 import { staffDetailBackHref } from '../../../../lib/staff-report-navigation';
 import { staffNavigationText } from '../../../../i18n/staff-navigation';
@@ -114,7 +115,7 @@ export default async function TicketDetailPage({ params, searchParams }: {
               <div>
                 <div className="mb-2 flex items-center gap-2 flex-wrap">
                   <span className="rounded-md bg-brand/10 px-2.5 py-1 text-xs font-bold text-brand uppercase tracking-wider">
-                    {internalTicketStatusLabel(locale, ticket.status)}
+                    {internalTicketStatusLabelFor(locale, ticket)}
                   </span>
                   <span className="text-xs font-mono font-medium text-content-muted">{ticket.referenceNumber || ticket.id}</span>
                   <TicketStopwatch ticket={ticket} locale={locale} variant="badge" />
@@ -240,10 +241,13 @@ export default async function TicketDetailPage({ params, searchParams }: {
             ) : (
               <div className="relative border-l-2 border-line-subtle ml-4 pl-6 pb-2">
                 {ticket.activities.map((activity: any, idx: number) => {
-                  const isStatusChange = activity.action.startsWith('STATUS_CHANGED') || activity.action === 'WAITING_FOR_RESPONSE' || activity.action === 'REJECTED_NEEDS_WORK';
+                  const isStatusChange = activity.action.startsWith('STATUS_CHANGED') || activity.action === 'WAITING_FOR_RESPONSE' || activity.action === 'REJECTED_NEEDS_WORK' || activity.action === 'CLOSED_NOT_COMPLETED';
                   let actionText = activity.action.replace(/_/g, ' ').toLowerCase();
                   if (activity.action === 'WAITING_FOR_RESPONSE') {
                     actionText = isAr ? 'تم تغيير الحالة إلى: بانتظار الرد' : 'status changed to waiting';
+                  } else if (activity.action === 'CLOSED_NOT_COMPLETED') {
+                    const closeReason = isAr ? activity.details?.reasonAr || activity.details?.reasonEn : activity.details?.reasonEn || activity.details?.reasonAr;
+                    actionText = `${ticketCloseText[isAr ? 'ar' : 'en'].activity}${closeReason ? `: ${closeReason}` : ''}`;
                   } else if (activity.action === 'REJECTED_NEEDS_WORK') {
                     actionText = isAr ? 'تم رفض الحل وإعادته للعمل' : 'resolution rejected and returned for work';
                   } else if (isStatusChange) {

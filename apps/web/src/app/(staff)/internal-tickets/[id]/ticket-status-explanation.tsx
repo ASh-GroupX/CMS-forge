@@ -1,5 +1,6 @@
 import React from 'react';
-import { AlertCircle, CheckCircle2, Clock3, XCircle } from 'lucide-react';
+import { AlertCircle, Ban, CheckCircle2, Clock3, XCircle } from 'lucide-react';
+import { ticketCloseText } from '../../../../i18n/staff-ticket-close';
 
 type Reason = { reasonEn?: string | null; reasonAr?: string | null } | null | undefined;
 type TicketStatusExplanationProps = {
@@ -12,6 +13,9 @@ type TicketStatusExplanationProps = {
     resolutionDetails?: string | null;
     rejectReason?: Reason;
     rejectDetails?: string | null;
+    closeReasonId?: string | null;
+    closeReason?: Reason;
+    closeDetails?: string | null;
   };
 };
 
@@ -31,6 +35,14 @@ export function TicketStatusExplanation({ locale, ticket }: TicketStatusExplanat
         details: null,
         className: 'border-amber-500/30 bg-amber-50/70 text-amber-950 dark:bg-amber-950/20 dark:text-amber-100',
       }
+    : ticket.status === 'CLOSED' && ticket.closeReasonId
+      ? {
+          icon: Ban,
+          label: ticketCloseText[locale].explanation,
+          reason: reasonText(ticket.closeReason, locale),
+          details: ticket.closeDetails,
+          className: 'border-line-strong bg-surface-sunken text-content-strong',
+        }
     : ticket.status === 'RESOLVED' || ticket.status === 'CLOSED'
       ? {
           icon: CheckCircle2,

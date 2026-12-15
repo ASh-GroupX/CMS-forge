@@ -5,6 +5,7 @@ import { UserPlus, Send, X, Trash2, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { transferTicket, assignTicket, acceptTicket, waitTicket, approveTicket, rejectTicket, resolveTicket, approveRequestTicket, assignToTeamTicket, deleteTicketAction, resubmitTicket, reopenTicket } from '../../../../lib/staff-internal-tickets-actions';
 import { useRouter } from 'next/navigation';
+import { TicketCloseButton } from './ticket-close-dialog';
 
 export function TicketActionButtons({ 
   ticket, 
@@ -351,6 +352,11 @@ export function TicketActionButtons({
               Approve
             </button>
           </>
+        )}
+
+        {/* Close without completing (e.g. the request failed), with an admin-managed close reason */}
+        {((isManager && (isTargetDepartment || isRequester)) || isAdmin) && ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'WAITING', 'RESOLVED', 'REJECTED'].includes(ticket.status) && (
+          <TicketCloseButton ticket={ticket} reasons={options?.closeReasons} locale={locale} />
         )}
 
         {/* Reopen a completed (closed & rated) ticket when a problem resurfaces */}

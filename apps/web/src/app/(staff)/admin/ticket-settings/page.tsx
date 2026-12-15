@@ -7,7 +7,7 @@ import { DepartmentRoutingForm } from './department-routing-form';
 import { toast } from 'sonner';
 
 export default function TicketSettingsPage() {
-  const [activeTab, setActiveTab] = useState<'waiting' | 'resolution' | 'reject' | 'routing'>('waiting');
+  const [activeTab, setActiveTab] = useState<'waiting' | 'resolution' | 'reject' | 'close' | 'routing'>('waiting');
   const [departments, setDepartments] = useState<any[]>([]);
   const [selectedDepartmentId, setSelectedDepartmentId] = useState('');
   const [items, setItems] = useState<any[]>([]);
@@ -90,17 +90,18 @@ export default function TicketSettingsPage() {
 
   const selectedDept = departments.find((d: any) => d.id === selectedDepartmentId);
 
-  const tabLabels: Record<'waiting' | 'resolution' | 'reject' | 'routing', string> = {
+  const tabLabels: Record<'waiting' | 'resolution' | 'reject' | 'close' | 'routing', string> = {
     waiting: 'Waiting Reasons',
     resolution: 'Resolution Subjects',
     reject: 'Reject Reasons',
+    close: 'Close Reasons',
     routing: 'Department Routing Rules',
   };
 
   return (
     <div className="mx-auto max-w-4xl p-6">
       <h1 className="mb-2 text-2xl font-bold text-content-strong">Internal Ticket Settings</h1>
-      <p className="mb-6 text-sm text-content-muted">Manage department routing rules (who can send to this department and who it can send to), plus resolution subjects, waiting reasons, and reject reasons.</p>
+      <p className="mb-6 text-sm text-content-muted">Manage department routing rules (who can send to this department and who it can send to), plus resolution subjects, waiting reasons, reject reasons, and close reasons (used when a ticket is closed without being completed, for example when the request failed).</p>
 
       {/* Department Selector */}
       <div className="mb-6">
