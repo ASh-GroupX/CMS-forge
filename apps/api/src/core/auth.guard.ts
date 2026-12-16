@@ -228,7 +228,7 @@ function hasPermissions(principal: StaffPrincipal, required: string[]): boolean 
   return required.length === 0 || required.every((permission) => principal.permissions?.includes(permission));
 }
 
-function permissionDenyAudit(
+export function permissionDenyAudit(
   request: AuthenticatedRequest,
   context: ExecutionContext,
   requiredPermissions: string[],

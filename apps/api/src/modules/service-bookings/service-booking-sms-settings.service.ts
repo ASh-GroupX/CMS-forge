@@ -16,15 +16,15 @@ export class ServiceBookingSmsSettingsService {
     private readonly reminderService?: ServiceBookingSmsReminderService,
   ) {}
 
-  async read(actorId: string | null, roleCode?: string) {
-    await this.userRules.checkPermission(actorId, roleCode, 'canManageSettings');
+  async read(actorId: string | null, roleCode?: string, permissions?: readonly string[]) {
+    await this.userRules.checkSettingsAccess(actorId, roleCode, permissions, 'BOOKING_SMS_MANAGE');
     const { updatedById: _updatedById, ...settings } = await this.repository.read();
     const deliveries = await this.notificationSchedules?.recentServiceBookingReminders() ?? [];
     return { ...settings, providerReady: false, providerMode: 'test' as const, deliveries };
   }
 
-  async update(input: unknown, actorId: string | null, roleCode?: string) {
-    await this.userRules.checkPermission(actorId, roleCode, 'canManageSettings');
+  async update(input: unknown, actorId: string | null, roleCode?: string, permissions?: readonly string[]) {
+    await this.userRules.checkSettingsAccess(actorId, roleCode, permissions, 'BOOKING_SMS_MANAGE');
     if (!actorId) throw invalid('actorId', 'An authenticated Admin is required');
     const data = parseSettings(input);
     const updated = await this.repository.transaction(async (client) => {

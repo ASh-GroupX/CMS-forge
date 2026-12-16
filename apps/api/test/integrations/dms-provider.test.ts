@@ -192,7 +192,7 @@ test('staff dms lookup OpenAPI documents safe read-only route', () => {
   assert.equal(JSON.stringify(openapi.components.schemas.DmsCustomerVehicleMatch).includes('source'), true);
 });
 
-test('data API key management routes require session, ADMIN RBAC, permission, and CSRF for mutations', () => {
+test('data API key management routes require session, RBAC, permission, and CSRF for mutations', () => {
   assert.deepEqual(guardNames('createDataApiKey'), ['SessionAuthGuard', 'RbacGuard', 'PermissionGuard', 'CsrfGuard']);
   assert.deepEqual(guardNames('listDataApiKeys'), ['SessionAuthGuard', 'RbacGuard', 'PermissionGuard']);
   assert.deepEqual(guardNames('revokeDataApiKey'), ['SessionAuthGuard', 'RbacGuard', 'PermissionGuard', 'CsrfGuard']);
@@ -200,20 +200,21 @@ test('data API key management routes require session, ADMIN RBAC, permission, an
   assert.equal(Reflect.getMetadata(HTTP_CODE_METADATA, IntegrationsController.prototype.revokeDataApiKey), 200);
 });
 
-test('data API management denies a non-admin even when permission is granted and allows an authorized admin', async () => {
+test('data API management is controlled by INTEGRATIONS_MANAGE for any role, including Admin', async () => {
   const auditRecords: AuditRecordInput[] = [];
-  const guard = new RbacGuard(new Reflector(), { record: async (input) => auditRecords.push(input) } as AuditService);
   const handler = IntegrationsController.prototype.listDataApiKeys;
+  assert.equal(Reflect.getMetadata('cms:auto:roles', handler), undefined);
+  assert.deepEqual(Reflect.getMetadata('cms:auto:permissions', handler), ['INTEGRATIONS_MANAGE']);
+  const rbac = new RbacGuard(new Reflector(), { record: async (input) => auditRecords.push(input) } as AuditService);
   const officer = { ...staff, permissions: ['INTEGRATIONS_MANAGE'] };
   const admin = { ...officer, roleCode: 'ADMIN' };
-  await assert.rejects(guard.canActivate(context(request(officer), handler as never)),
-    (error: unknown) => error instanceof AppException && error.code === 'RBAC_FORBIDDEN');
-  assert.equal(await guard.canActivate(context(request(admin), handler as never)), true);
-  assert.equal(auditRecords[0]?.action, 'rbac_forbidden');
+  assert.equal(await rbac.canActivate(context(request(officer), handler as never)), true);
   const permission = new PermissionGuard(new Reflector(), { record: async (input) => auditRecords.push(input) } as AuditService);
-  await assert.rejects(permission.canActivate(context(request({ ...admin, permissions: [] }), handler as never)),
-    (error: unknown) => error instanceof AppException && error.code === 'RBAC_FORBIDDEN');
+  assert.equal(await permission.canActivate(context(request(officer), handler as never)), true);
   assert.equal(await permission.canActivate(context(request(admin), handler as never)), true);
+  await assert.rejects(permission.canActivate(context(request({ ...officer, permissions: [] }), handler as never)),
+    (error: unknown) => error instanceof AppException && error.code === 'RBAC_FORBIDDEN');
+  assert.equal(auditRecords[0]?.action, 'permission_forbidden');
 });
 
 test('data API key create and revoke routes retain enforced CSRF guard', async () => {

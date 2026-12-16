@@ -1,6 +1,7 @@
 import { CanActivate, ExecutionContext, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { AuditService } from '../../core/audit.service.js';
 import type { AuthenticatedRequest } from '../../core/auth.guard.js';
+import { canManageSetting } from '../../core/setting-permission.guard.js';
 import { AppException } from '../../core/http-kernel.js';
 
 const QR_NAV_KEY = 'admin:portal-intake';
@@ -15,7 +16,7 @@ export class PortalIntakeAccessGuard implements CanActivate {
     if (!principal) {
       throw new AppException('AUTH_INVALID_CREDENTIALS', 'Invalid credentials', HttpStatus.UNAUTHORIZED);
     }
-    if (principal.roleCode === 'ADMIN' ||
+    if (canManageSetting(principal, 'PORTAL_INTAKE_MANAGE') ||
         (principal.viewMode === 'CUSTOM' && principal.allowedNavKeys?.includes('admin') &&
           principal.allowedNavKeys.includes(QR_NAV_KEY))) {
       return true;

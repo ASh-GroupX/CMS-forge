@@ -10,7 +10,7 @@ export default async function Page({ searchParams }: { searchParams?: Promise<{ 
   const locale = resolveLocale((await searchParams)?.locale);
   const principal = await getStaffSessionPrincipal();
   if (!principal) redirect('/');
-  if (!canManagePortalIntake(principal.roleCode, principal.viewMode, principal.allowedNavKeys)) {
+  if (!canManagePortalIntake(principal.roleCode, principal.viewMode, principal.allowedNavKeys, principal.permissions)) {
     return <p role="alert">{locale === 'ar' ? 'غير مصرح' : 'Access denied'}</p>;
   }
   return <PortalFieldsSettings locale={locale} initial={await loadPortalFields()} />;

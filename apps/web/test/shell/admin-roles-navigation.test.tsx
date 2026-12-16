@@ -29,6 +29,6 @@ test('every assignable permission appears in a category with localized guidance'
     assert.match(html, new RegExp(locale === 'en' ? 'Internal tickets' : 'التذاكر الداخلية'));
     assert.match(html, new RegExp(locale === 'en' ? 'Service booking' : 'حجوزات الصيانة'));
     assert.match(html, new RegExp(locale === 'en' ? 'Other permissions' : 'صلاحيات أخرى'));
-    assert.match(html, new RegExp(locale === 'en' ? 'Change internal ticket rules' : 'تعديل قواعد وحقول'));
+    assert.match(html, new RegExp(locale === 'en' ? 'Shows the Ticket Settings and Internal Tickets Admin pages' : 'يُظهر صفحتي إعدادات التذاكر'));
   }
 });

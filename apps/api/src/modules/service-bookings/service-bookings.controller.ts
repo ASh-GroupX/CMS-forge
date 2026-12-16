@@ -1,5 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
-import { RbacGuard, Roles, SessionAuthGuard } from '../../core/auth.guard.js';
+import { SessionAuthGuard } from '../../core/auth.guard.js';
+import { SettingPermission, SettingPermissionGuard } from '../../core/setting-permission.guard.js';
+import { BookingSettingsWrite } from './booking-settings.guard.js';
 import { CsrfGuard } from '../../core/csrf.guard.js';
 import type { AuthenticatedRequest } from '../../core/auth.guard.js';
 import { ServiceBookingsService } from './service-bookings.service.js';
@@ -31,24 +33,24 @@ export class ServiceBookingsController {
   ) {}
 
   @Get('centers/:centerId/closures')
-  @UseGuards(SessionAuthGuard, RbacGuard)
-  @Roles('ADMIN')
+  @UseGuards(SessionAuthGuard, SettingPermissionGuard)
+  @SettingPermission('BOOKING_CALENDAR_MANAGE')
   listClosures(@Req() req: AuthenticatedRequest, @Param('centerId') centerId: string) {
     if (!this.closuresService || !req.principal) throw new Error('Booking closures service is unavailable');
     return this.closuresService.list(centerId, req.principal);
   }
 
   @Post('centers/:centerId/closures')
-  @UseGuards(SessionAuthGuard, RbacGuard, CsrfGuard)
-  @Roles('ADMIN')
+  @UseGuards(SessionAuthGuard, SettingPermissionGuard, CsrfGuard)
+  @SettingPermission('BOOKING_CALENDAR_MANAGE')
   createClosure(@Req() req: AuthenticatedRequest, @Param('centerId') centerId: string, @Body() body: unknown) {
     if (!this.closuresService || !req.principal) throw new Error('Booking closures service is unavailable');
     return this.closuresService.create(parseCreateServiceBookingClosureBody(body, centerId), req.principal);
   }
 
   @Delete('centers/:centerId/closures/:id')
-  @UseGuards(SessionAuthGuard, RbacGuard, CsrfGuard)
-  @Roles('ADMIN')
+  @UseGuards(SessionAuthGuard, SettingPermissionGuard, CsrfGuard)
+  @SettingPermission('BOOKING_CALENDAR_MANAGE')
   deleteClosure(@Req() req: AuthenticatedRequest, @Param('centerId') centerId: string, @Param('id') id: string) {
     if (!this.closuresService || !req.principal) throw new Error('Booking closures service is unavailable');
     return this.closuresService.delete(centerId, id, req.principal);
@@ -62,8 +64,8 @@ export class ServiceBookingsController {
   }
 
   @Post('centers/:centerId/lanes')
-  @UseGuards(SessionAuthGuard, RbacGuard, CsrfGuard)
-  @Roles('ADMIN')
+  @UseGuards(SessionAuthGuard, SettingPermissionGuard, CsrfGuard)
+  @SettingPermission('BOOKING_LANES_MANAGE')
   async upsertBookingLane(@Req() req: AuthenticatedRequest, @Param('centerId') centerId: string, @Body() body: unknown) {
     if (!this.lanesService || !req.principal) throw new Error('Booking lanes service is unavailable');
     return this.lanesService.upsert(parseUpsertServiceBookingLaneBody({ ...(body as object), serviceCenterId: centerId }), req.principal);
@@ -76,14 +78,14 @@ export class ServiceBookingsController {
   }
 
   @Post('centers')
-  @UseGuards(SessionAuthGuard)
+  @BookingSettingsWrite()
   async upsertServiceCenter(@Body() body: unknown) {
     const dto = parseUpsertServiceCenterBody(body);
     return this.service.upsertServiceCenter(dto);
   }
 
   @Delete('centers/:id')
-  @UseGuards(SessionAuthGuard)
+  @BookingSettingsWrite()
   async deleteServiceCenter(@Param('id') id: string) {
     return this.service.deleteServiceCenter(id);
   }
@@ -95,14 +97,14 @@ export class ServiceBookingsController {
   }
 
   @Post(['car-models', 'master-data/car-models'])
-  @UseGuards(SessionAuthGuard)
+  @BookingSettingsWrite()
   async upsertCarModel(@Body() body: unknown) {
     const dto = parseUpsertCarModelBody(body);
     return this.service.upsertCarModel(dto);
   }
 
   @Delete(['car-models/:id', 'master-data/car-models/:id'])
-  @UseGuards(SessionAuthGuard)
+  @BookingSettingsWrite()
   async deleteCarModel(@Param('id') id: string) {
     return this.service.deleteCarModel(id);
   }
@@ -114,14 +116,14 @@ export class ServiceBookingsController {
   }
 
   @Post(['maintenance-types', 'master-data/maintenance-types'])
-  @UseGuards(SessionAuthGuard)
+  @BookingSettingsWrite()
   async upsertMaintenanceType(@Body() body: unknown) {
     const dto = parseUpsertMaintenanceTypeBody(body);
     return this.service.upsertMaintenanceType(dto);
   }
 
   @Delete(['maintenance-types/:id', 'master-data/maintenance-types/:id'])
-  @UseGuards(SessionAuthGuard)
+  @BookingSettingsWrite()
   async deleteMaintenanceType(@Param('id') id: string) {
     return this.service.deleteMaintenanceType(id);
   }
@@ -133,14 +135,14 @@ export class ServiceBookingsController {
   }
 
   @Put('rules/:centerId')
-  @UseGuards(SessionAuthGuard)
+  @BookingSettingsWrite()
   async updateCenterRules(@Param('centerId') centerId: string, @Body() body: any) {
     const rules = Array.isArray(body?.rules) ? body.rules : (Array.isArray(body) ? body : []);
     return this.service.updateBranchRules(centerId, rules);
   }
 
   @Post('rules/:centerId/init-week')
-  @UseGuards(SessionAuthGuard)
+  @BookingSettingsWrite()
   async initWeekRules(@Param('centerId') centerId: string) {
     return this.service.initWeekRules(centerId);
   }
@@ -152,7 +154,7 @@ export class ServiceBookingsController {
   }
 
   @Put('rules')
-  @UseGuards(SessionAuthGuard)
+  @BookingSettingsWrite()
   async updateBranchRules(@Body() body: unknown) {
     const dto = parseUpdateBranchBookingRulesBody(body);
     return this.service.updateBranchRules(dto.branchId, dto.rules);
@@ -178,7 +180,6 @@ export class ServiceBookingsController {
     return this.service.getSlotAvailability(branchId, date, bookingLaneId);
   }
 
-  // ── Appointments ──────────────────────────────────────────────────────────
   // ── User Booking Rules ────────────────────────────────────────────────────
   @Get('my-rules')
   @UseGuards(SessionAuthGuard)
@@ -201,7 +202,7 @@ export class ServiceBookingsController {
   @Get('settings/users/:userId/rules')
   @UseGuards(SessionAuthGuard)
   async getUserRules(@Param('userId') userId: string, @Req() req: AuthenticatedRequest) {
-    return this.userRulesService?.getUserBookingRule(userId, req.principal?.roleCode) ?? {
+    return this.userRulesService?.readUserBookingRule(userId, req.principal) ?? {
       userId, canViewBookings: true, canCreateBookings: true, canRescheduleBookings: true,
       canChangeStatus: true, canCancelBookings: true, canManageSettings: false,
     };
@@ -218,14 +219,14 @@ export class ServiceBookingsController {
   @UseGuards(SessionAuthGuard)
   async getSmsReminderSettings(@Req() req: AuthenticatedRequest) {
     if (!this.smsSettingsService) throw new Error('SMS reminder settings service is unavailable');
-    return this.smsSettingsService.read(req.principal?.userId ?? null, req.principal?.roleCode);
+    return this.smsSettingsService.read(req.principal?.userId ?? null, req.principal?.roleCode, req.principal?.permissions);
   }
 
   @Put('settings/sms-reminder')
   @UseGuards(SessionAuthGuard, CsrfGuard)
   async updateSmsReminderSettings(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     if (!this.smsSettingsService) throw new Error('SMS reminder settings service is unavailable');
-    return this.smsSettingsService.update(body, req.principal?.userId ?? null, req.principal?.roleCode);
+    return this.smsSettingsService.update(body, req.principal?.userId ?? null, req.principal?.roleCode, req.principal?.permissions);
   }
 
   // ── Appointments ──────────────────────────────────────────────────────────

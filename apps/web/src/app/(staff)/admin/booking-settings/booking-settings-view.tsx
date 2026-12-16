@@ -16,6 +16,7 @@ import { ammanNotesImportText } from '../../../../i18n/amman-notes-import';
 import type { CarModel, DayRule, MaintenanceType, ServiceCenter } from '../../../../lib/staff-service-bookings-api';
 import type { Locale } from '../../../../i18n/staff-shell';
 import type { ServiceBookingCopy } from '../../../../i18n/staff-service-booking';
+import type { BookingSettingsTab } from '../../../../lib/admin-tab-access';
 
 export function BookingSettingsView({
   centers,
@@ -24,6 +25,7 @@ export function BookingSettingsView({
   maintenanceTypes,
   rulesByBranch,
   t,
+  tabs,
 }: {
   centers: ServiceCenter[];
   carModels: CarModel[];
@@ -31,9 +33,11 @@ export function BookingSettingsView({
   maintenanceTypes: MaintenanceType[];
   rulesByBranch: Record<string, DayRule[]>;
   t: ServiceBookingCopy;
+  tabs: readonly BookingSettingsTab[];
 }) {
   const isAr = locale === 'ar';
-  const [activeTab, setActiveTab] = useState<'hours' | 'closures' | 'lanes' | 'cars' | 'maintenance' | 'centers' | 'user-rules' | 'sms-reminder' | 'import-notes' | 'import-periodic' | 'import-irbid-periodic'>('hours');
+  const [activeTab, setActiveTab] = useState<BookingSettingsTab>(tabs.includes('hours') ? 'hours' : tabs[0] ?? 'hours');
+  const show = (tab: BookingSettingsTab) => tabs.includes(tab);
   const [centersList, setCentersList] = useState(centers);
   const [carList, setCarList] = useState(carModels);
   const [typesList, setTypesList] = useState(maintenanceTypes);
@@ -86,18 +90,18 @@ export function BookingSettingsView({
 
         {/* Tab Pills */}
         <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-line-subtle/80 pt-4">
-          <button className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${activeTab === 'closures' ? 'bg-brand text-primary-foreground shadow-sm' : 'border border-line-subtle bg-surface text-content-muted hover:text-content-strong'}`}
-            onClick={() => setActiveTab('closures')} type="button"><CalendarDays className="size-4" /><span>{bookingClosuresText[locale].tab}</span></button>
-          <button
+          {show('closures') ? <button className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${activeTab === 'closures' ? 'bg-brand text-primary-foreground shadow-sm' : 'border border-line-subtle bg-surface text-content-muted hover:text-content-strong'}`}
+            onClick={() => setActiveTab('closures')} type="button"><CalendarDays className="size-4" /><span>{bookingClosuresText[locale].tab}</span></button> : null}
+          {show('lanes') ? <button
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${activeTab === 'lanes' ? 'bg-brand text-primary-foreground shadow-sm' : 'border border-line-subtle bg-surface text-content-muted hover:text-content-strong'}`}
             onClick={() => setActiveTab('lanes')}
             type="button"
           >
             <Layers3 className="size-4" />
             <span>{t.adminSettings.tabLanes}</span>
-          </button>
+          </button> : null}
 
-          <button
+          {show('hours') ? <button
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
               activeTab === 'hours'
                 ? 'bg-brand text-primary-foreground shadow-sm'
@@ -108,18 +112,18 @@ export function BookingSettingsView({
           >
             <Clock className="size-4" />
             <span>{t.adminSettings.tabHours}</span>
-          </button>
+          </button> : null}
 
-          <button
+          {show('sms-reminder') ? <button
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${activeTab === 'sms-reminder' ? 'bg-brand text-primary-foreground shadow-sm' : 'border border-line-subtle bg-surface text-content-muted hover:text-content-strong'}`}
             onClick={() => setActiveTab('sms-reminder')}
             type="button"
           >
             <MessageSquareText className="size-4" />
             <span>{t.adminSettings.tabSmsReminder}</span>
-          </button>
+          </button> : null}
 
-          <button
+          {show('cars') ? <button
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
               activeTab === 'cars'
                 ? 'bg-brand text-primary-foreground shadow-sm'
@@ -130,9 +134,9 @@ export function BookingSettingsView({
           >
             <Car className="size-4" />
             <span>{t.adminSettings.tabCarModels}</span>
-          </button>
+          </button> : null}
 
-          <button
+          {show('maintenance') ? <button
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
               activeTab === 'maintenance'
                 ? 'bg-brand text-primary-foreground shadow-sm'
@@ -143,9 +147,9 @@ export function BookingSettingsView({
           >
             <Wrench className="size-4" />
             <span>{t.adminSettings.tabMaintenance}</span>
-          </button>
+          </button> : null}
 
-          <button
+          {show('centers') ? <button
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
               activeTab === 'centers'
                 ? 'bg-brand text-primary-foreground shadow-sm'
@@ -156,9 +160,9 @@ export function BookingSettingsView({
           >
             <Building2 className="size-4" />
             <span>{t.adminSettings.tabBranches}</span>
-          </button>
+          </button> : null}
 
-          <button
+          {show('user-rules') ? <button
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
               activeTab === 'user-rules'
                 ? 'bg-brand text-primary-foreground shadow-sm'
@@ -169,70 +173,70 @@ export function BookingSettingsView({
           >
             <ShieldCheck className="size-4" />
             <span>{isAr ? 'صلاحيات وقواعد المستخدمين' : 'User Booking Rules'}</span>
-          </button>
-          <button className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${activeTab === 'import-notes' ? 'bg-brand text-primary-foreground shadow-sm' : 'border border-line-subtle bg-surface text-content-muted hover:text-content-strong'}`}
+          </button> : null}
+          {show('import-notes') ? <button className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${activeTab === 'import-notes' ? 'bg-brand text-primary-foreground shadow-sm' : 'border border-line-subtle bg-surface text-content-muted hover:text-content-strong'}`}
             onClick={() => setActiveTab('import-notes')} type="button">
             <FileUp className="size-4" /><span>{ammanNotesImportText[locale].tab}</span>
-          </button>
-          <button className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${activeTab === 'import-periodic' ? 'bg-brand text-primary-foreground shadow-sm' : 'border border-line-subtle bg-surface text-content-muted hover:text-content-strong'}`}
+          </button> : null}
+          {show('import-periodic') ? <button className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${activeTab === 'import-periodic' ? 'bg-brand text-primary-foreground shadow-sm' : 'border border-line-subtle bg-surface text-content-muted hover:text-content-strong'}`}
             onClick={() => setActiveTab('import-periodic')} type="button">
             <FileUp className="size-4" /><span>{ammanNotesImportText[locale].periodic.tab}</span>
-          </button>
-          <button className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${activeTab === 'import-irbid-periodic' ? 'bg-brand text-primary-foreground shadow-sm' : 'border border-line-subtle bg-surface text-content-muted hover:text-content-strong'}`}
+          </button> : null}
+          {show('import-irbid-periodic') ? <button className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${activeTab === 'import-irbid-periodic' ? 'bg-brand text-primary-foreground shadow-sm' : 'border border-line-subtle bg-surface text-content-muted hover:text-content-strong'}`}
             onClick={() => setActiveTab('import-irbid-periodic')} type="button">
             <FileUp className="size-4" /><span>{ammanNotesImportText[locale].irbidPeriodic.tab}</span>
-          </button>
+          </button> : null}
         </div>
       </div>
 
       {/* Tab Panels */}
       <div>
-        {activeTab === 'closures' ? <BookingClosuresTab centers={centersList} locale={locale} /> : null}
-        <div style={{ display: activeTab === 'hours' ? undefined : 'none' }}>
+        {activeTab === 'closures' && show('closures') ? <BookingClosuresTab centers={centersList} locale={locale} /> : null}
+        {show('hours') ? <div style={{ display: activeTab === 'hours' ? undefined : 'none' }}>
           <BranchHoursTab
             centers={centersList}
             initialRulesByBranch={rules}
             locale={locale}
             t={t}
           />
-        </div>
-        <div style={{ display: activeTab === 'cars' ? undefined : 'none' }}>
+        </div> : null}
+        {show('cars') ? <div style={{ display: activeTab === 'cars' ? undefined : 'none' }}>
           <CarModelsTab
             initialCarModels={carList}
             locale={locale}
             onCarModelsChange={setCarList}
             t={t}
           />
-        </div>
-        <div style={{ display: activeTab === 'lanes' ? undefined : 'none' }}>
+        </div> : null}
+        {show('lanes') ? <div style={{ display: activeTab === 'lanes' ? undefined : 'none' }}>
           <BookingLanesTab centers={centersList} locale={locale} t={t} />
-        </div>
-        <div style={{ display: activeTab === 'maintenance' ? undefined : 'none' }}>
+        </div> : null}
+        {show('maintenance') ? <div style={{ display: activeTab === 'maintenance' ? undefined : 'none' }}>
           <MaintenanceTypesTab
             initialMaintenanceTypes={typesList}
             locale={locale}
             onMaintenanceTypesChange={setTypesList}
             t={t}
           />
-        </div>
-        <div style={{ display: activeTab === 'centers' ? undefined : 'none' }}>
+        </div> : null}
+        {show('centers') ? <div style={{ display: activeTab === 'centers' ? undefined : 'none' }}>
           <ServiceCentersTab
             centers={centersList}
             initialCenters={centersList}
             locale={locale}
             onCentersChange={setCentersList}
           />
-        </div>
-        <div style={{ display: activeTab === 'user-rules' ? undefined : 'none' }}>
+        </div> : null}
+        {show('user-rules') ? <div style={{ display: activeTab === 'user-rules' ? undefined : 'none' }}>
           <UserRulesTab locale={locale} />
-        </div>
-        <div style={{ display: activeTab === 'sms-reminder' ? undefined : 'none' }}>
+        </div> : null}
+        {show('sms-reminder') ? <div style={{ display: activeTab === 'sms-reminder' ? undefined : 'none' }}>
           <SmsReminderTab locale={locale} t={t} />
-        </div>
-        {activeTab === 'import-notes' ? <AmmanNotesImportTab carModels={carList} maintenanceTypes={typesList} locale={locale} /> : null}
-        {activeTab === 'import-periodic' ? <AmmanNotesImportTab carModels={carList} maintenanceTypes={typesList} locale={locale}
+        </div> : null}
+        {activeTab === 'import-notes' && show('import-notes') ? <AmmanNotesImportTab carModels={carList} maintenanceTypes={typesList} locale={locale} /> : null}
+        {activeTab === 'import-periodic' && show('import-periodic') ? <AmmanNotesImportTab carModels={carList} maintenanceTypes={typesList} locale={locale}
           mode="periodic" expectedCount={128} /> : null}
-        {activeTab === 'import-irbid-periodic' ? <AmmanNotesImportTab carModels={carList} maintenanceTypes={typesList} locale={locale}
+        {activeTab === 'import-irbid-periodic' && show('import-irbid-periodic') ? <AmmanNotesImportTab carModels={carList} maintenanceTypes={typesList} locale={locale}
           mode="periodic" centerId="center_north" expectedCount={160} variant="irbid" /> : null}
       </div>
     </div>

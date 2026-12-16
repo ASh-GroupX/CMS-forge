@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { PermissionGuard, Permissions, Roles, RbacGuard, SessionAuthGuard } from '../../core/auth.guard.js';
+import { PermissionGuard, Permissions, RbacGuard, SessionAuthGuard } from '../../core/auth.guard.js';
 import type { AuthenticatedRequest } from '../../core/auth.guard.js';
 import { CsrfGuard } from '../../core/csrf.guard.js';
 import type { DmsLookupQueryDto, DmsLookupResponseDto } from './dto/dms-lookup.dto.js';
@@ -22,7 +22,6 @@ export class IntegrationsController {
 
   @Post('data-api-keys')
   @UseGuards(SessionAuthGuard, RbacGuard, PermissionGuard, CsrfGuard)
-  @Roles('ADMIN')
   @Permissions('INTEGRATIONS_MANAGE')
   async createDataApiKey(@Body() body: unknown, @Req() request: AuthenticatedRequest) {
     return this.integrationsService.createDataApiKey(body, auditContext(request));
@@ -30,7 +29,6 @@ export class IntegrationsController {
 
   @Get('data-api-keys')
   @UseGuards(SessionAuthGuard, RbacGuard, PermissionGuard)
-  @Roles('ADMIN')
   @Permissions('INTEGRATIONS_MANAGE')
   async listDataApiKeys() {
     return { items: await this.integrationsService.listDataApiKeys() };
@@ -39,7 +37,6 @@ export class IntegrationsController {
   @Post('data-api-keys/:id/revoke')
   @HttpCode(HttpStatus.OK)
   @UseGuards(SessionAuthGuard, RbacGuard, PermissionGuard, CsrfGuard)
-  @Roles('ADMIN')
   @Permissions('INTEGRATIONS_MANAGE')
   async revokeDataApiKey(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
     return this.integrationsService.revokeDataApiKey(id, auditContext(request));

@@ -43,5 +43,6 @@ test('explicit custom QR grant works for any role and denied calls are audited',
       (error: unknown) => error instanceof AppException && error.code === 'RBAC_FORBIDDEN');
   }
   assert.equal(audits.length, 4);
+  assert.equal(await guard.canActivate(context({ ...staff, viewMode: 'BOTH', allowedNavKeys: [], permissions: ['STAFF_LOGIN', 'PORTAL_INTAKE_MANAGE'] })), true);
   assert.ok(audits.every((record) => record.action === 'rbac_forbidden' && record.targetId === '/admin/portal-intake-settings'));
 });

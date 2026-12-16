@@ -1,4 +1,6 @@
 # Current State
+
+- 2026-12-15: Admin hub page permissions added on claude/project-thread-ue7336 (Jordan only). Passed locally; PR open for review; not deployed. See evidence.md.
 Date: 2026-12-06
 Status: Admin hub verified locally; country foundations in progress
 Risk: High (country isolation and super-admin authority)

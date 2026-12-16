@@ -2,6 +2,7 @@ import { Controller, Get, Post, Put, Delete, Body, Param, Req, UseGuards } from 
 import { ComplaintTemplatesService } from './complaint-templates.service.js';
 import { parseCreateComplaintTemplateBody, parseUpdateComplaintTemplateBody } from './dto/complaint-template.dto.js';
 import { SessionAuthGuard, type AuthenticatedRequest } from '../../core/auth.guard.js';
+import { SettingPermission, SettingPermissionGuard } from '../../core/setting-permission.guard.js';
 
 @Controller('department-complaint-templates')
 @UseGuards(SessionAuthGuard)
@@ -14,6 +15,8 @@ export class ComplaintTemplatesController {
   }
 
   @Post('department/:departmentId')
+  @UseGuards(SettingPermissionGuard)
+  @SettingPermission('MASTER_DATA_MANAGE', 'admin:complaint-templates')
   async create(
     @Param('departmentId') departmentId: string,
     @Req() req: AuthenticatedRequest,
@@ -25,6 +28,8 @@ export class ComplaintTemplatesController {
   }
 
   @Put(':id')
+  @UseGuards(SettingPermissionGuard)
+  @SettingPermission('MASTER_DATA_MANAGE', 'admin:complaint-templates')
   async update(
     @Param('id') id: string,
     @Req() req: AuthenticatedRequest,
@@ -36,6 +41,8 @@ export class ComplaintTemplatesController {
   }
 
   @Delete(':id')
+  @UseGuards(SettingPermissionGuard)
+  @SettingPermission('MASTER_DATA_MANAGE', 'admin:complaint-templates')
   async delete(
     @Param('id') id: string,
     @Req() req: AuthenticatedRequest

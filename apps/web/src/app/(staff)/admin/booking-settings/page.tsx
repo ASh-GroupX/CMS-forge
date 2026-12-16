@@ -6,6 +6,7 @@ import {
   fetchBranchRules,
   fetchCarModels,
   fetchMaintenanceTypes,
+  fetchMyBookingRules,
   fetchServiceCenters,
   type CarModel,
   type DayRule,
@@ -13,6 +14,8 @@ import {
   type ServiceCenter,
 } from '../../../../lib/staff-service-bookings-api';
 import { BookingSettingsView } from './booking-settings-view';
+import { getStaffSessionPrincipal } from '../../../../lib/staff-session-api';
+import { bookingSettingsTabs } from '../../../../lib/admin-tab-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +32,12 @@ export default async function BookingSettingsAdminPage({
   const cookieHeader = requestHeaders.get('cookie') || cookieStore?.toString() || '';
   const locale = resolveLocale(params?.locale || requestHeaders.get('x-cms-locale') || undefined);
   const t = serviceBookingText[locale] || serviceBookingText.en;
+
+  const [principal, ownRule] = await Promise.all([
+    getStaffSessionPrincipal({ cookieHeader }).catch(() => null),
+    fetchMyBookingRules(cookieHeader).catch(() => null),
+  ]);
+  const tabs = bookingSettingsTabs(principal, Boolean(ownRule?.canManageSettings));
 
   const [centers, carModels, maintenanceTypes] = await Promise.all([
     fetchServiceCenters(false, cookieHeader).catch(() => [] as ServiceCenter[]),
@@ -89,6 +98,7 @@ export default async function BookingSettingsAdminPage({
         maintenanceTypes={effectiveMaintenanceTypes}
         rulesByBranch={rulesByBranch}
         t={t}
+        tabs={tabs}
       />
     </section>
   );

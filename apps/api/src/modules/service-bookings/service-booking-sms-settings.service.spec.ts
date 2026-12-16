@@ -8,7 +8,7 @@ test('settings are validated, audited atomically, and hide actor identifiers', a
   const repository = {
     transaction: (work: any) => work({ serviceBookingSmsSetting: { upsert: async () => setting } }),
   };
-  const service = new ServiceBookingSmsSettingsService(repository as any, { record: async (event: any) => { audit = event; } } as any, { checkPermission: async () => {} } as any);
+  const service = new ServiceBookingSmsSettingsService(repository as any, { record: async (event: any) => { audit = event; } } as any, { checkSettingsAccess: async () => {} } as any);
   const result = await service.update(setting, 'admin-1', 'ADMIN');
   assert.equal(result.providerMode, 'test');
   assert.equal(result.providerReady, false);
@@ -19,7 +19,7 @@ test('settings are validated, audited atomically, and hide actor identifiers', a
 
 test('settings reject invalid lead hours and non-admin access', async () => {
   const service = new ServiceBookingSmsSettingsService({} as any, {} as any, {
-    checkPermission: async (_id: string, role: string) => { if (role !== 'ADMIN') throw new Error('forbidden'); },
+    checkSettingsAccess: async (_id: string, role: string, _permissions: unknown, permission: string) => { assert.equal(permission, 'BOOKING_SMS_MANAGE'); if (role !== 'ADMIN') throw new Error('forbidden'); },
   } as any);
   await assert.rejects(() => service.read('staff-1', 'CR_OFFICER'), /forbidden/);
   await assert.rejects(() => service.update({ enabled: false, leadHours: 0 }, 'admin-1', 'ADMIN'), (error: any) => error.code === 'VALIDATION_FAILED' && error.fieldErrors[0].field === 'leadHours');
@@ -30,7 +30,7 @@ test('saving reminder settings refreshes queued messages after configuration is 
   const repository = { transaction: async (work: any) => { calls.push('commit-start'); const result = await work({ serviceBookingSmsSetting: { upsert: async () => ({ id: 'global', updatedById: 'admin-1' }) } }); calls.push('commit-end'); return result; } };
   const schedules = { recentServiceBookingReminders: async () => [] };
   const reminders = { refreshUpcoming: async () => { calls.push('refresh'); } };
-  const service = new ServiceBookingSmsSettingsService(repository as any, { record: async () => {} } as any, { checkPermission: async () => {} } as any, schedules as any, reminders as any);
+  const service = new ServiceBookingSmsSettingsService(repository as any, { record: async () => {} } as any, { checkSettingsAccess: async () => {} } as any, schedules as any, reminders as any);
   await service.update({ enabled: false, leadHours: 24, senderNumber: '', messageTemplate: '' }, 'admin-1', 'ADMIN');
   assert.deepEqual(calls, ['commit-start', 'commit-end', 'refresh']);
 });

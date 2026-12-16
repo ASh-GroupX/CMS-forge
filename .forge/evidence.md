@@ -16083,3 +16083,51 @@ verification results and reviewer-tier limitation remain unchanged.
     and Arabic screenshots inspected.
   - Not Run: reports still count tickets closed without completion together with approved
     ones in "resolved/closed" totals (unchanged on purpose; separate follow-up if wanted).
+
+
+## Admin hub page permissions (2026-12-15)
+- Risk: Medium (RBAC change; additive migration granting only ADMIN). Jordan CMS only.
+- Status: Passed locally; Not Run on staging/production (not deployed).
+- Requirement IDs: REQ-RBAC-001, REQ-ADMIN-001, REQ-BOOK-LANE-001, REQ-BOOK-CALENDAR-001,
+  REQ-BOOK-SMS-001, METHOD-AUDIT-001, METHOD-TEST-001
+- Change: admin hub areas that were hard-coded to the ADMIN role now each have an assignable
+  permission, with an English and Arabic explanation in the roles editor naming the admin hub
+  page and tab: TICKET_REASONS_MANAGE, TICKET_ROUTING_MANAGE, TICKET_FIELDS_MANAGE,
+  TICKET_USER_RULES_MANAGE, BOOKING_LANES_MANAGE, BOOKING_CALENDAR_MANAGE,
+  BOOKING_USER_RULES_MANAGE, BOOKING_SMS_MANAGE, PORTAL_INTAKE_MANAGE. The migration grants them
+  to ADMIN only, and every check still lets ADMIN through, so no role gains or loses access until
+  someone assigns them. The per-user booking rule "manage settings" keeps working for booking
+  user rules and SMS reminders. Data API keys now follow INTEGRATIONS_MANAGE (ADMIN-only by
+  default) instead of also requiring the ADMIN role. Admin hub pages open for any of their
+  permissions; SLA Policies also opens for SLA_MANAGE. Denied settings routes write a
+  permission_forbidden audit entry (new SettingPermissionGuard).
+- Verification:
+  - Passed: lint, typecheck, prisma:validate, openapi:check; prisma role-permissions 3/3.
+  - Passed: test:api service-bookings 60/60 (5 new), internal-tickets 51/51 (3 new),
+    integrations 54/54, portal 32/32, admin 46/46, rbac 2/2, security 4/4;
+    test:web shell 275/275 (4 new), localization 13/13.
+  - Passed: all migrations on PostgreSQL 16; the new one is idempotent and grants only ADMIN.
+  - Passed: local built API + seed: CR_MANAGER denied booking calendar/ticket reasons/booking
+    user rules as before; ADMIN unchanged (200s, incl. data API keys); a custom role holding only
+    BOOKING_CALENDAR_MANAGE + TICKET_REASONS_MANAGE could list/add/remove closures and add/list
+    close reasons, and was still denied lanes, routing and booking user rules; no CSRF 403;
+    permission_forbidden audit rows written.
+  - Passed: roles editor rendered in English and Arabic and screenshots inspected.
+  - Not Run: Next.js admin hub page rendered for a non-admin session (covered by unit tests of
+    the page catalog rules only).
+  - Follow-up done in the same PR (2026-12-16, requested by the user): every Admin hub write
+    that had no server check is now locked. Service centers, car models, maintenance types and
+    working hours need BOOKING_SETTINGS_MANAGE, an explicit Service Booking Settings page grant,
+    or the user's own booking rule "manage settings". Complaint settings writes need
+    COMPLAINT_SETTINGS_MANAGE and complaint template writes MASTER_DATA_MANAGE (or the explicit
+    page grant). Reads used by booking and complaint forms stay open. Reading another user's
+    booking rules needs booking user rules access. Admin hub tabs a role cannot use are hidden,
+    and Ticket Settings / Internal Tickets Admin show a notice when a role can use no tab.
+    Passed: lint, typecheck, openapi:check; test:api service-bookings 64/64, internal-tickets
+    51/51, integrations 54/54, portal 32/32, admin 46/46, complaints 107/107, rbac, security;
+    complaints module specs 7/7; test:web shell 276/276, api-client 120/120, localization 13/13.
+    Passed: built API on seeded PostgreSQL 16: CR_OFFICER and CR_MANAGER denied car model and
+    working-hours writes (403, audited); BRANCH_MANAGER and ADMIN allowed; officer with own
+    "manage settings" rule allowed; reads still 200; complaint settings write 403 officer /
+    201 CR_MANAGER; template write 403 officer. Rendered booking and ticket settings views
+    checked by screenshot. Not Run: full Next.js app with a live session.

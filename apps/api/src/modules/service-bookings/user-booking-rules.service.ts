@@ -1,4 +1,5 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
+import { canManageSetting } from '../../core/setting-permission.guard.js';
 import { PrismaService } from '../../core/http-kernel.js';
 
 export type BookingPermissionKey =
@@ -49,8 +50,30 @@ export class UserBookingRulesService {
     }
   }
 
+  /**
+   * Booking settings that used to be ADMIN-only. The ADMIN role, a role holding the
+   * named permission, or a user whose own booking rule allows managing settings may proceed.
+   */
+  async checkSettingsAccess(
+    userId: string | null | undefined,
+    roleCode: string | undefined,
+    permissions: readonly string[] | null | undefined,
+    permission: string,
+  ): Promise<void> {
+    if (canManageSetting({ roleCode: roleCode ?? null, permissions: permissions ?? null }, permission)) return;
+    await this.checkPermission(userId, roleCode, 'canManageSettings');
+  }
+
+  /** A user reads their own booking rule; reading anyone else's needs booking user rules access. */
+  async readUserBookingRule(userId: string, principal: { userId?: string; roleCode?: string; permissions?: readonly string[] } | undefined) {
+    if (principal?.userId !== userId) {
+      await this.checkSettingsAccess(principal?.userId, principal?.roleCode, principal?.permissions, 'BOOKING_USER_RULES_MANAGE');
+    }
+    return this.getUserBookingRule(userId);
+  }
+
   async updateUserBookingRule(userId: string, dto: any, principal: any) {
-    await this.checkPermission(principal.userId, principal.roleCode, 'canManageSettings');
+    await this.checkSettingsAccess(principal.userId, principal.roleCode, principal.permissions, 'BOOKING_USER_RULES_MANAGE');
 
     return this.prisma.userBookingRule.upsert({
       where: { userId },
@@ -75,7 +98,7 @@ export class UserBookingRulesService {
   }
 
   async getAllUsersBookingRules(principal: any) {
-    await this.checkPermission(principal.userId, principal.roleCode, 'canManageSettings');
+    await this.checkSettingsAccess(principal.userId, principal.roleCode, principal.permissions, 'BOOKING_USER_RULES_MANAGE');
 
     return this.prisma.user.findMany({
       where: { isActive: true },

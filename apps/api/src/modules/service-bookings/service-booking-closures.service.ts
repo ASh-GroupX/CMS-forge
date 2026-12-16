@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { StaffPrincipal } from '../../core/auth.guard.js';
+import { canManageSetting } from '../../core/setting-permission.guard.js';
 import { AuditService } from '../../core/audit.service.js';
 import { AppException } from '../../core/http-kernel.js';
 import type { CreateServiceBookingClosureDto } from './dto/service-booking-closure.dto.js';
@@ -10,7 +11,7 @@ export class ServiceBookingClosuresService {
   constructor(private readonly repository: ServiceBookingClosuresRepository, private readonly audit: AuditService) {}
 
   async list(serviceCenterId: string, actor: StaffPrincipal) {
-    this.requireAdmin(actor);
+    this.requireCalendarManager(actor);
     await this.requireCenter(serviceCenterId);
     return this.repository.list(serviceCenterId);
   }
@@ -20,7 +21,7 @@ export class ServiceBookingClosuresService {
   }
 
   async create(dto: CreateServiceBookingClosureDto, actor: StaffPrincipal) {
-    this.requireAdmin(actor);
+    this.requireCalendarManager(actor);
     return this.repository.transaction(async (client) => {
       await this.requireCenter(dto.serviceCenterId, client);
       const startDate = new Date(`${dto.startDate}T00:00:00Z`);
@@ -39,7 +40,7 @@ export class ServiceBookingClosuresService {
   }
 
   async delete(serviceCenterId: string, id: string, actor: StaffPrincipal) {
-    this.requireAdmin(actor);
+    this.requireCalendarManager(actor);
     return this.repository.transaction(async (client) => {
       const closure = await this.repository.findById(id, client);
       if (!closure || closure.serviceCenterId !== serviceCenterId) {
@@ -55,8 +56,8 @@ export class ServiceBookingClosuresService {
     });
   }
 
-  private requireAdmin(actor: StaffPrincipal) {
-    if (actor.roleCode !== 'ADMIN') throw new AppException('RBAC_FORBIDDEN', 'Forbidden', HttpStatus.FORBIDDEN);
+  private requireCalendarManager(actor: StaffPrincipal) {
+    if (!canManageSetting(actor, 'BOOKING_CALENDAR_MANAGE')) throw new AppException('RBAC_FORBIDDEN', 'Forbidden', HttpStatus.FORBIDDEN);
   }
 
   private async requireCenter(serviceCenterId: string, client?: Parameters<ServiceBookingClosuresRepository['findCenter']>[1]) {

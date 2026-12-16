@@ -11,7 +11,7 @@ export default async function Page({ searchParams }: { searchParams?: Promise<{ 
   const locale = resolveLocale((await searchParams)?.locale);
   const principal = await getStaffSessionPrincipal();
   if (!principal) redirect('/');
-  if (!canManagePortalIntake(principal.roleCode, principal.viewMode, principal.allowedNavKeys)) {
+  if (!canManagePortalIntake(principal.roleCode, principal.viewMode, principal.allowedNavKeys, principal.permissions)) {
     return <p role="alert">{portalIntakeText[locale].forbidden}</p>;
   }
   return <PortalIntakeSettings locale={locale} initial={await loadIntakeSettings()} />;
