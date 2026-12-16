@@ -16115,6 +16115,19 @@ verification results and reviewer-tier limitation remain unchanged.
   - Passed: roles editor rendered in English and Arabic and screenshots inspected.
   - Not Run: Next.js admin hub page rendered for a non-admin session (covered by unit tests of
     the page catalog rules only).
-  - Needs Human Review: some admin hub endpoints have no server permission check at all
-    (service centers, car models, maintenance types, working hours, complaint settings,
-    complaint templates). Left unchanged so no current user loses access; separate follow-up.
+  - Follow-up done in the same PR (2026-12-16, requested by the user): every Admin hub write
+    that had no server check is now locked. Service centers, car models, maintenance types and
+    working hours need BOOKING_SETTINGS_MANAGE, an explicit Service Booking Settings page grant,
+    or the user's own booking rule "manage settings". Complaint settings writes need
+    COMPLAINT_SETTINGS_MANAGE and complaint template writes MASTER_DATA_MANAGE (or the explicit
+    page grant). Reads used by booking and complaint forms stay open. Reading another user's
+    booking rules needs booking user rules access. Admin hub tabs a role cannot use are hidden,
+    and Ticket Settings / Internal Tickets Admin show a notice when a role can use no tab.
+    Passed: lint, typecheck, openapi:check; test:api service-bookings 64/64, internal-tickets
+    51/51, integrations 54/54, portal 32/32, admin 46/46, complaints 107/107, rbac, security;
+    complaints module specs 7/7; test:web shell 276/276, api-client 120/120, localization 13/13.
+    Passed: built API on seeded PostgreSQL 16: CR_OFFICER and CR_MANAGER denied car model and
+    working-hours writes (403, audited); BRANCH_MANAGER and ADMIN allowed; officer with own
+    "manage settings" rule allowed; reads still 200; complaint settings write 403 officer /
+    201 CR_MANAGER; template write 403 officer. Rendered booking and ticket settings views
+    checked by screenshot. Not Run: full Next.js app with a live session.

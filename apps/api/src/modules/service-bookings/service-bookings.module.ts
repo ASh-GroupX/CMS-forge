@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuditService } from '../../core/audit.service.js';
 import { PermissionGuard, RbacGuard, SESSION_AUTH_SERVICE, SessionAuthGuard } from '../../core/auth.guard.js';
 import { SettingPermissionGuard } from '../../core/setting-permission.guard.js';
+import { BookingSettingsGuard } from './booking-settings.guard.js';
 import { CsrfGuard } from '../../core/csrf.guard.js';
 import { PrismaService } from '../../core/http-kernel.js';
 import { AuthModule } from '../auth/auth.module.js';
@@ -51,6 +52,7 @@ import { ServiceBookingClosuresService } from './service-booking-closures.servic
     SessionAuthGuard,
     RbacGuard,
     SettingPermissionGuard,
+    BookingSettingsGuard,
     PermissionGuard,
     CsrfGuard,
   ],

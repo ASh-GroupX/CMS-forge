@@ -51,7 +51,7 @@ test('stale lane edits return a conflict', async () => {
 test('lane write route requires session, booking lanes permission, and CSRF guards', () => {
   const guards = Reflect.getMetadata('__guards__', ServiceBookingsController.prototype.upsertBookingLane) as Array<{ name: string }>;
   assert.deepEqual(guards.map((guard) => guard.name), ['SessionAuthGuard', 'SettingPermissionGuard', 'CsrfGuard']);
-  assert.equal(Reflect.getMetadata('cms:auto:setting-permission', ServiceBookingsController.prototype.upsertBookingLane), 'BOOKING_LANES_MANAGE');
+  assert.deepEqual(Reflect.getMetadata('cms:auto:setting-permission', ServiceBookingsController.prototype.upsertBookingLane), { permission: 'BOOKING_LANES_MANAGE' });
 });
 
 test('a non-Admin role with BOOKING_LANES_MANAGE can create a lane and see inactive lanes', async () => {

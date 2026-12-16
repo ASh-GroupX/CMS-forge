@@ -64,6 +64,14 @@ export class UserBookingRulesService {
     await this.checkPermission(userId, roleCode, 'canManageSettings');
   }
 
+  /** A user reads their own booking rule; reading anyone else's needs booking user rules access. */
+  async readUserBookingRule(userId: string, principal: { userId?: string; roleCode?: string; permissions?: readonly string[] } | undefined) {
+    if (principal?.userId !== userId) {
+      await this.checkSettingsAccess(principal?.userId, principal?.roleCode, principal?.permissions, 'BOOKING_USER_RULES_MANAGE');
+    }
+    return this.getUserBookingRule(userId);
+  }
+
   async updateUserBookingRule(userId: string, dto: any, principal: any) {
     await this.checkSettingsAccess(principal.userId, principal.roleCode, principal.permissions, 'BOOKING_USER_RULES_MANAGE');
 

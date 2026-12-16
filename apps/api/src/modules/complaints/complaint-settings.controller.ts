@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { ComplaintSettingsService } from './complaint-settings.service.js';
 import { SessionAuthGuard } from '../../core/auth.guard.js';
+import { SettingPermission, SettingPermissionGuard } from '../../core/setting-permission.guard.js';
 
 @Controller('complaints/settings')
 @UseGuards(SessionAuthGuard)
@@ -13,6 +14,8 @@ export class ComplaintSettingsController {
   }
 
   @Post('root-causes')
+  @UseGuards(SettingPermissionGuard)
+  @SettingPermission('COMPLAINT_SETTINGS_MANAGE', 'admin:complaint-settings')
   async createRootCause(@Body() body: any) {
     return this.settingsService.createRootCause({
       nameEn: body.nameEn,
@@ -24,6 +27,8 @@ export class ComplaintSettingsController {
   }
 
   @Put('root-causes/:id')
+  @UseGuards(SettingPermissionGuard)
+  @SettingPermission('COMPLAINT_SETTINGS_MANAGE', 'admin:complaint-settings')
   async updateRootCause(@Param('id') id: string, @Body() body: any) {
     return this.settingsService.updateRootCause(id, {
       nameEn: body.nameEn,
@@ -35,6 +40,8 @@ export class ComplaintSettingsController {
   }
 
   @Delete('root-causes/:id')
+  @UseGuards(SettingPermissionGuard)
+  @SettingPermission('COMPLAINT_SETTINGS_MANAGE', 'admin:complaint-settings')
   async deleteRootCause(@Param('id') id: string) {
     return this.settingsService.deleteRootCause(id);
   }
@@ -45,6 +52,8 @@ export class ComplaintSettingsController {
   }
 
   @Post('sales-advisors')
+  @UseGuards(SettingPermissionGuard)
+  @SettingPermission('COMPLAINT_SETTINGS_MANAGE', 'admin:complaint-settings')
   async createSalesAdvisor(@Body() body: any) {
     return this.settingsService.createSalesAdvisor({
       nameEn: body.nameEn,
@@ -55,6 +64,8 @@ export class ComplaintSettingsController {
   }
 
   @Put('sales-advisors/:id')
+  @UseGuards(SettingPermissionGuard)
+  @SettingPermission('COMPLAINT_SETTINGS_MANAGE', 'admin:complaint-settings')
   async updateSalesAdvisor(@Param('id') id: string, @Body() body: any) {
     return this.settingsService.updateSalesAdvisor(id, {
       nameEn: body.nameEn,
@@ -65,6 +76,8 @@ export class ComplaintSettingsController {
   }
 
   @Delete('sales-advisors/:id')
+  @UseGuards(SettingPermissionGuard)
+  @SettingPermission('COMPLAINT_SETTINGS_MANAGE', 'admin:complaint-settings')
   async deleteSalesAdvisor(@Param('id') id: string) {
     return this.settingsService.deleteSalesAdvisor(id);
   }

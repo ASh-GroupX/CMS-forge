@@ -10,6 +10,7 @@ import { Reflector } from '@nestjs/core';
 import { AuditService } from '../../core/audit.service.js';
 import { DynamicPermissionGuard, PermissionGuard, RbacGuard, SESSION_AUTH_SERVICE, SessionAuthGuard } from '../../core/auth.guard.js';
 import { CsrfGuard } from '../../core/csrf.guard.js';
+import { SettingPermissionGuard } from '../../core/setting-permission.guard.js';
 import { PrismaService } from '../../core/http-kernel.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { AuthService } from '../auth/auth.service.js';
@@ -116,6 +117,7 @@ import { ComplaintSettingsService } from './complaint-settings.service.js';
       useFactory: (authService: AuthService) => authService,
     },
     SessionAuthGuard,
+    SettingPermissionGuard,
     PermissionGuard,
     DynamicPermissionGuard,
     {

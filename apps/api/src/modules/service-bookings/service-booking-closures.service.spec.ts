@@ -46,7 +46,7 @@ test('closure write routes require session, booking calendar permission, and CSR
     const route = ServiceBookingsController.prototype[method];
     const guards = Reflect.getMetadata('__guards__', route) as Array<{ name: string }>;
     assert.deepEqual(guards.map((guard) => guard.name), ['SessionAuthGuard', 'SettingPermissionGuard', 'CsrfGuard']);
-    assert.equal(Reflect.getMetadata('cms:auto:setting-permission', route), 'BOOKING_CALENDAR_MANAGE');
+    assert.deepEqual(Reflect.getMetadata('cms:auto:setting-permission', route), { permission: 'BOOKING_CALENDAR_MANAGE' });
   }
 });
 

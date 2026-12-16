@@ -42,3 +42,25 @@ test('every new permission has an English and Arabic explanation in the roles ed
     assert.ok(adminRolesText.ar.permissionHelp[permission]?.startsWith('مركز الإدارة'), permission);
   }
 });
+
+test('Admin hub tabs follow the role permissions', async () => {
+  const { bookingSettingsTabs, ticketSettingsTabs, internalTicketsAdminTabs, BOOKING_SETTINGS_TABS, TICKET_SETTINGS_TABS } = await import('../../src/lib/admin-tab-access');
+  const admin = { roleCode: 'ADMIN', permissions: [], allowedNavKeys: [] };
+  assert.deepEqual(bookingSettingsTabs(admin, false), [...BOOKING_SETTINGS_TABS]);
+  assert.deepEqual(ticketSettingsTabs(admin), [...TICKET_SETTINGS_TABS]);
+  assert.deepEqual(internalTicketsAdminTabs(admin), ['fields', 'rules']);
+
+  const branchManager = { roleCode: 'BRANCH_MANAGER', permissions: ['BOOKING_SETTINGS_MANAGE'], allowedNavKeys: [] };
+  const tabs = bookingSettingsTabs(branchManager, false);
+  assert.ok(tabs.includes('hours') && tabs.includes('centers') && tabs.includes('cars'));
+  assert.ok(!tabs.includes('lanes') && !tabs.includes('closures') && !tabs.includes('user-rules') && !tabs.includes('sms-reminder'));
+  assert.deepEqual(bookingSettingsTabs({ roleCode: 'X', permissions: ['BOOKING_CALENDAR_MANAGE'] }, false), ['closures']);
+  assert.ok(bookingSettingsTabs(branchManager, true).includes('user-rules'));
+  assert.ok(bookingSettingsTabs({ roleCode: 'X', permissions: [], allowedNavKeys: ['admin', 'admin:booking-settings'] }, false).includes('hours'));
+
+  const crManager = { roleCode: 'CR_MANAGER', permissions: ['TICKET_SETTINGS_MANAGE'] };
+  assert.deepEqual(ticketSettingsTabs(crManager), []);
+  assert.deepEqual(internalTicketsAdminTabs(crManager), []);
+  assert.deepEqual(ticketSettingsTabs({ ...crManager, permissions: ['TICKET_ROUTING_MANAGE'] }), ['routing']);
+  assert.deepEqual(internalTicketsAdminTabs({ ...crManager, permissions: ['TICKET_USER_RULES_MANAGE'] }), ['rules']);
+});
