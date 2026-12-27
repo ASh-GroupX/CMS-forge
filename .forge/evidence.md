@@ -16131,3 +16131,17 @@ verification results and reviewer-tier limitation remain unchanged.
     "manage settings" rule allowed; reads still 200; complaint settings write 403 officer /
     201 CR_MANAGER; template write 403 officer. Rendered booking and ticket settings views
     checked by screenshot. Not Run: full Next.js app with a live session.
+
+## Ticket reminders (2026-12-27)
+
+- User-requested feature; no matching SRS requirement ID exists yet (Needs Human Review).
+- Private per-user reminders on internal tickets: preset or date, Reminders page, top-bar due
+  count. Create, done and cancel each write an audit entry in the same transaction, without
+  the note text. New routes are in OpenAPI.
+- Passed: internal-tickets 60/60 (9 new, allowed and denied read access), web 276/276, root
+  tests 79/79, lint, typecheck, openapi:check, prisma:validate.
+- Passed: migration on seeded PostgreSQL 16 with 300 tickets and 302 appointments: content
+  hashes of all 85 existing tables and all column definitions identical before and after.
+- Passed: live browser flow on that database (set by hour, days and date; due badge; done;
+  remove; Arabic RTL; 375px). Non-audit, non-session data identical after use.
+- Not Run: production deployment.

@@ -407,6 +407,7 @@ model User {
   requestedTickets          InternalTicket[]       @relation("TicketRequestedBy")
   assignedInternalTickets   InternalTicket[]       @relation("TicketAssignedEmployee")
   requestedEmployeeTickets  InternalTicket[]       @relation("TicketRequestedEmployee")
+  ticketReminders           TicketReminder[]       @relation("TicketReminderUser")
   ticketNotes               TicketNote[]           @relation("TicketNoteAuthor")
   ticketActivities          TicketActivity[]       @relation("TicketActivityActor")
   managerTicketRatings      TicketRating[]         @relation("TicketRatingManager")
@@ -1479,6 +1480,32 @@ enum InternalTicketStatus {
   REJECTED
 }
 
+enum TicketReminderStatus {
+  PENDING
+  DONE
+  CANCELLED
+}
+
+// A personal "remind me about this ticket" entry. Private to the user who set it.
+model TicketReminder {
+  id          String               @id @default(cuid())
+  ticketId    String               @map("ticket_id")
+  userId      String               @map("user_id")
+  remindAt    DateTime             @map("remind_at")
+  note        String?
+  status      TicketReminderStatus @default(PENDING)
+  completedAt DateTime?            @map("completed_at")
+  createdAt   DateTime             @default(now()) @map("created_at")
+  updatedAt   DateTime             @updatedAt @map("updated_at")
+
+  ticket InternalTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user   User           @relation("TicketReminderUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, remindAt])
+  @@index([ticketId])
+  @@map("ticket_reminders")
+}
+
 enum InternalTicketPriority {
   LOW
   NORMAL
@@ -1685,6 +1712,7 @@ model InternalTicket {
   rating      TicketRating?
   attachments TicketAttachment[]
   customerPhones TicketCustomerPhone[]
+  reminders      TicketReminder[]
 
   @@index([targetDepartmentId, status])
   @@index([assignedEmployeeId])
