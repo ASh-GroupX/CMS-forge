@@ -1,3 +1,13 @@
+# Internal-ticket mentions for non-admin staff
+Date: 2026-12-27
+Status: Implemented and verified locally; user approved release to `production` on 2026-12-27
+Risk: High (recipient authorization)
+SRS: REQ-COLLAB-001 AC3, REQ-RBAC-001, METHOD-AUDIT-001
+
+After release: one non-admin employee types @ plus two letters of a colleague's name on an existing Jordan ticket and confirms the colleague is listed and notified.
+
+---
+
 # Saudi / Iraq internal CMS and admin organization
 Date: 2026-12-06
 Status: In progress — bounded implementation plan

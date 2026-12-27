@@ -66,13 +66,14 @@ test('mentioned participants receive no duplicate ordinary note notice', async (
   assert.equal(queued.at(-1).recipientUserId, 'other-participant');
 });
 
-test('shared departments derive mention scope from stored requester branch and still reject cross-branch recipients', async () => {
+test('shared departments accept members of any branch, audit the stored requester branch and reject people without ticket access', async () => {
   const { service, audits } = setup({ ...ticket, targetDepartment: { branchId: null }, requestedBy: { departmentId: 'source-department', branchId: 'branch' } });
   const actor = { ...sender, branchId: 'client-cannot-choose-this' };
   assert.deepEqual((await service.mentionTargets('ticket', actor, 'handle.allowed')).targets.map(({ id }) => id), ['allowed']);
   await service.addNote('ticket', 'sender', { content: 'Hi', mentionUserIds: ['allowed'] }, actor);
   assert.equal(audits[0].branchId, 'branch');
-  await assert.rejects(service.addNote('ticket', 'sender', { content: 'Hi', mentionUserIds: ['cross'] }, actor), { code: 'COLLABORATION_TARGET_FORBIDDEN' });
+  assert.equal((await service.addNote('ticket', 'sender', { content: 'Hi', mentionUserIds: ['cross'] }, actor)).mentions[0]?.userId, 'cross');
+  for (const id of ['denied', 'other']) await assert.rejects(service.addNote('ticket', 'sender', { content: 'Hi', mentionUserIds: [id] }, actor), { code: 'COLLABORATION_TARGET_FORBIDDEN' });
 });
 
 test('a post-commit delivery queue failure does not report a saved note as failed', async () => {

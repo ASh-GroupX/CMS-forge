@@ -45,7 +45,8 @@ module's boundary so you can work in a fresh context without scanning the tree.
 - `modules/attachments`
 - `modules/notifications` (post-commit in-app dispatch only)
 - `modules/communication-groups` public service for staff search and resolution;
-  the internal-ticket read policy additionally validates every recipient.
+  the internal-ticket read policy decides every recipient. Whoever may open the
+  ticket may be mentioned; the requester's branch never narrows it.
 - Other modules' public services only. Never import another module repository,
   `dto/`, or Prisma model type.
 
