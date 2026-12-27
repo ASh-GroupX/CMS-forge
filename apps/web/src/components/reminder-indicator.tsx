@@ -22,7 +22,7 @@ export function ReminderIndicator({ locale }: { locale: Locale }) {
       request = controller;
       const timeout = window.setTimeout(() => controller.abort(), 10000);
       try {
-        const response = await fetch('/api/reminders/mine', { cache: 'no-store', signal: controller.signal });
+        const response = await fetch('/api/internal-tickets/reminders/mine', { cache: 'no-store', signal: controller.signal });
         if (!response.ok) throw new Error('Reminders unavailable');
         const body = (await response.json()) as { dueCount?: unknown };
         if (typeof body.dueCount !== 'number') throw new Error('Invalid reminders');
