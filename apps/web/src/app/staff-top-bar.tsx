@@ -9,6 +9,7 @@ import { Input } from '../components/ui/input';
 import type { Locale } from '../i18n/staff-shell';
 import { localeHref } from '../lib/locale-href';
 import { NotificationIndicator } from '../components/notification-center/notification-indicator';
+import { ReminderIndicator } from '../components/reminder-indicator';
 
 type Theme = 'light' | 'dark';
 type SearchType = 'COMPLAINT' | 'TASK' | 'CASE' | 'DEAL' | 'CUSTOMER' | 'INTERNAL_TICKET';
@@ -69,6 +70,7 @@ export function StaffTopBar({ account = null, createLabel, heading, isRtl, langu
         <div className="flex min-w-0 items-center gap-4"><div className="min-w-0"><h1 className="truncate text-lg font-bold tracking-tight md:text-xl bg-gradient-to-br from-content-strong to-content-muted bg-clip-text text-transparent">{resolvedHeading}</h1><p className="truncate text-xs font-medium text-content-muted md:text-sm">{resolvedSubheading}</p></div><Button aria-label={themeLabel} aria-pressed={theme === 'dark'} className="hidden size-10 shrink-0 rounded-xl md:inline-flex hover:bg-black/5" onClick={toggleTheme} size="icon" type="button" variant="ghost">{theme === 'dark' ? <Sun aria-hidden="true" className="size-5 text-status-warning" /> : <Moon aria-hidden="true" className="size-5" />}<span className="sr-only">{theme === 'dark' ? themeLight : themeDark}</span></Button></div>
         <div className="flex shrink-0 items-center gap-2">
           {showSearch ? <><Button className="hidden h-11 w-[19rem] justify-start rounded-lg text-content-muted xl:flex" onClick={() => setSearchOpen(true)} type="button" variant="outline"><Search aria-hidden="true" className="me-2 size-5" /><span className="truncate">{search.placeholder}</span></Button><Button aria-label={search.label} className="xl:hidden" onClick={() => setSearchOpen(true)} size="icon" type="button" variant="outline"><Search aria-hidden="true" className="size-5" /></Button></> : null}
+          {canShowNotifications ? <ReminderIndicator key={`reminders-${account?.name}`} locale={locale} /> : null}
           {canShowNotifications ? <NotificationIndicator key={account?.name} locale={locale} href={notificationsHref} /> : null}
           <Button asChild className="hidden sm:inline-flex" variant="ghost"><a aria-label={switchLabel} href={languageHref}>{switchTarget}</a></Button>
           <Button aria-label={themeLabel} aria-pressed={theme === 'dark'} className="md:hidden" onClick={toggleTheme} size="icon" type="button" variant="ghost">{theme === 'dark' ? <Sun aria-hidden="true" className="size-5" /> : <Moon aria-hidden="true" className="size-5" />}</Button>

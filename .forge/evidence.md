@@ -16140,3 +16140,17 @@ verification results and reviewer-tier limitation remain unchanged.
   - Passed: 4 of 6 new regression tests failed before the fix and all pass after; API internal-tickets 57/57, communication-groups 9/9, complaints 107/107, tasks 46/46, notifications 48/48; web api-client 120/120; typecheck (all projects, after prisma generate); lint; openapi:check; working-note-mentions browser proof (API test doubles).
   - Passed: old and new API builds on a migrated and seeded throwaway PostgreSQL 16 with real logins. Before: staff on their own ticket found only the admin, and mentioning the receiving team returned 403. After: both colleagues listed, note saved with 2 mentions and both notified; an unrelated manager got 403 in both. Complaint mentions within a branch worked for a CR officer before and after.
   - Not Run: live Jordan site or its data, full Next.js app with a signed-in session, production build, deployment.
+
+## Ticket reminders (2026-12-27)
+
+- User-requested feature; no matching SRS requirement ID exists yet (Needs Human Review).
+- Private per-user reminders on internal tickets: preset or date, Reminders page, top-bar due
+  count. Create, done and cancel each write an audit entry in the same transaction, without
+  the note text. New routes are in OpenAPI.
+- Passed: internal-tickets 60/60 (9 new, allowed and denied read access), web 276/276, root
+  tests 79/79, lint, typecheck, openapi:check, prisma:validate.
+- Passed: migration on seeded PostgreSQL 16 with 300 tickets and 302 appointments: content
+  hashes of all 85 existing tables and all column definitions identical before and after.
+- Passed: live browser flow on that database (set by hour, days and date; due badge; done;
+  remove; Arabic RTL; 375px). Non-audit, non-session data identical after use.
+- Not Run: production deployment.

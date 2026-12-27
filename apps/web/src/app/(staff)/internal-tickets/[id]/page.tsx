@@ -12,6 +12,7 @@ import { reportsAnalyticsI18n } from '../../../../i18n/staff-reports-analytics';
 import { staffDetailBackHref } from '../../../../lib/staff-report-navigation';
 import { staffNavigationText } from '../../../../i18n/staff-navigation';
 import { TicketActionButtons } from './ticket-action-buttons';
+import { TicketReminderButton } from './ticket-reminder-button';
 import { TicketNoteForm } from './ticket-note-form';
 import { TicketDepartmentFields } from './ticket-department-fields';
 import { TicketStopwatch } from '../ticket-stopwatch';
@@ -122,7 +123,10 @@ export default async function TicketDetailPage({ params, searchParams }: {
                 </div>
                 <h2 className="text-2xl font-black text-content-strong">{ticket.title}</h2>
               </div>
-              <TicketActionButtons ticket={ticket} options={options} principal={principal} locale={locale} />
+              <div className="flex flex-wrap items-start justify-end gap-2">
+                <TicketReminderButton ticketId={ticket.id} locale={locale} />
+                <TicketActionButtons ticket={ticket} options={options} principal={principal} locale={locale} />
+              </div>
             </div>
             <div className="prose prose-sm max-w-none text-content-strong leading-relaxed bg-surface-canvas/30 p-4 rounded-xl border border-line-subtle">
               <p>{ticket.description || 'No description provided.'}</p>
