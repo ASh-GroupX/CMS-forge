@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-// Read-only proxy so the top-bar reminder badge can poll the signed-in user's due reminders.
+// Read-only proxy for the top-bar reminder badge. In production Caddy sends /api/* straight to the
+// API with the prefix removed, so this path must match the API route exactly.
 export async function GET(request: NextRequest) {
   const target = new URL('/internal-tickets/reminders/mine', process.env.API_URL ?? 'http://localhost:3000');
   try {
