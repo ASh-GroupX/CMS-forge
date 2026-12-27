@@ -16132,6 +16132,15 @@ verification results and reviewer-tier limitation remain unchanged.
     201 CR_MANAGER; template write 403 officer. Rendered booking and ticket settings views
     checked by screenshot. Not Run: full Next.js app with a live session.
 
+- REQ-COLLAB-001 AC3, REQ-RBAC-001, METHOD-AUDIT-001, METHOD-TEST-001 — internal-ticket Working Notes mentions for non-admin staff, 2026-12-27, Risk High:
+  - Root cause: opening a ticket is decided by department, but mention search and saving also limited people to one branch (department branch, else the requester's). Default departments have no branch, so colleagues in another branch or with no branch were hidden and refused, and a ticket whose requester had no branch refused everyone. ADMIN skips the branch filter, so staff saw only the admin. Existing mention tests used an ADMIN sender. The 20-result limit was also applied before the ticket access check.
+  - Fix: the ticket read policy (canReadInternalTicket) decides who can be searched and mentioned, applied before the result limit. A department that belongs to a branch still excludes its members registered to a different branch. No role, permission, schema, route or UI change. Complaint and task branch rules are unchanged.
+  - Changed assertion (Needs Human Review): the shared-department test expected a same-department colleague in another branch to be refused. That person can already open the ticket and receives its ordinary note notices, so the test now expects the mention to be accepted; people without ticket access are still refused.
+  - Security self-check: actor identity comes from the session; unrelated-department staff and unassigned officers are hidden from search and refused before any note is written, with a SECURITY audit entry; note, activity and audit still share one transaction.
+  - Passed: 4 of 6 new regression tests failed before the fix and all pass after; API internal-tickets 57/57, communication-groups 9/9, complaints 107/107, tasks 46/46, notifications 48/48; web api-client 120/120; typecheck (all projects, after prisma generate); lint; openapi:check; working-note-mentions browser proof (API test doubles).
+  - Passed: old and new API builds on a migrated and seeded throwaway PostgreSQL 16 with real logins. Before: staff on their own ticket found only the admin, and mentioning the receiving team returned 403. After: both colleagues listed, note saved with 2 mentions and both notified; an unrelated manager got 403 in both. Complaint mentions within a branch worked for a CR officer before and after.
+  - Not Run: live Jordan site or its data, full Next.js app with a signed-in session, production build, deployment.
+
 ## Ticket reminders (2026-12-27)
 
 - User-requested feature; no matching SRS requirement ID exists yet (Needs Human Review).

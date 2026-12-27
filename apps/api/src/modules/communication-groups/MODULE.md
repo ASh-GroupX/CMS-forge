@@ -15,6 +15,8 @@ module's boundary so you can work in a fresh context without scanning the tree.
 - `CommunicationGroupsService` is the only export other modules may import.
 - It owns personal/shared group lifecycle and resolves server-authorized mention
   targets. Complaint and task modules own their own comments and watchers.
+- `peopleWithAccess` / `resolvePeopleWithAccess` serve records that are not
+  branch-scoped: the owning module supplies the access rule (internal tickets).
 
 ## Owns tables
 
