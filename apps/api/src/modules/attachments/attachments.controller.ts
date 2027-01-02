@@ -62,9 +62,11 @@ export class AttachmentsController {
     @Param('attachmentId') attachmentId: string,
     @Query('branchId') branchId: string | undefined,
     @Req() request: AuthenticatedRequest,
-    @Query('redirect') redirect?: string,
-    @Query('download') download?: string,
-    @Res({ passthrough: true }) response?: any,
+    @Query('redirect') redirect: string | undefined,
+    @Query('download') download: string | undefined,
+    // No passthrough: this handler always replies itself. Returning the response to Nest
+    // made it reply a second time, which crashed the API on every download.
+    @Res() response: any,
   ): Promise<AttachmentDownloadResponseDto | void> {
     const complaint = await this.complaintsService.getDetail(complaintId, { branchId: queueBranchId(branchId, request) });
     const downloadDto = attachmentDownloadDto(await this.attachmentsService.prepareStaffDownload({
@@ -77,7 +79,7 @@ export class AttachmentsController {
     const accept = (request?.headers?.['accept'] as string) ?? '';
     const shouldStream = redirect === '1' || download === '1' || accept.includes('text/html');
 
-    if (shouldStream && response) {
+    if (shouldStream) {
       const metadata = await this.attachmentsService.findMetadata(attachmentId);
       const storageKey = metadata?.storageKey || downloadDto.token;
       const file = await this.attachmentsService.getRawFile(storageKey);
@@ -108,7 +110,7 @@ export class AttachmentsController {
       downloadDto.token = `/api/attachments/raw/${encodeURIComponent(metadata?.storageKey || attachmentId)}`;
     }
 
-    return { download: downloadDto };
+    return response.json({ download: downloadDto });
   }
 }
 

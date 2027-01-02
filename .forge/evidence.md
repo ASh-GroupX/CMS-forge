@@ -16154,3 +16154,11 @@ verification results and reviewer-tier limitation remain unchanged.
 - Passed: live browser flow on that database (set by hour, days and date; due badge; done;
   remove; Arabic RTL; 375px). Non-audit, non-session data identical after use.
 - Not Run: production deployment.
+
+- REQ-FILES-001, ARCH-FILES-001 complaint attachment download crash, 2027-01-02 (Jordan, risk High):
+  staff downloads of complaint files ended the API process. `prepareDownload` used a passthrough
+  response and returned it, so Nest replied a second time; `AppExceptionFilter` then wrote to the
+  reply that was already sent. Fix: the handler owns the reply, and the filter never writes after
+  headers are sent. Public portal URL, RBAC and audit behaviour unchanged.
+- Passed: new HTTP-level test reproduced the live error on the old code and passes now.
+- Not Run: signed-in live download.

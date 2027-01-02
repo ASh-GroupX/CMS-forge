@@ -30,6 +30,9 @@ export type FieldError = {
 };
 
 type JsonResponse = {
+  headersSent?: boolean;
+  writableEnded?: boolean;
+  destroy?(): void;
   status(code: number): { json(body: ErrorBody): void };
 };
 
@@ -105,6 +108,13 @@ export class AppExceptionFilter implements ExceptionFilter {
     // data (which may hold PII) is logged.
     if (!isHttp && !appError) {
       this.logger.error(`Unhandled error [${correlationId}] ${request.method ?? ''} ${request.url ?? ''}`, exception instanceof Error ? exception.stack : String(exception));
+    }
+
+    // A reply that already started cannot be replaced. Writing another one throws out of
+    // this filter and ends the process, so only drop a reply that was left unfinished.
+    if (response.headersSent) {
+      if (!response.writableEnded) response.destroy?.();
+      return;
     }
 
     response.status(status).json(body);

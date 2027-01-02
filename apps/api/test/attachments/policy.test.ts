@@ -441,7 +441,8 @@ test('staff download route verifies complaint scope and returns no public URL', 
     },
   } as ComplaintsService);
 
-  const response = await controller.prepareDownload('cmp_1', 'att_1', 'branch_main', request());
+  let response: any;
+  await controller.prepareDownload('cmp_1', 'att_1', 'branch_main', request(), undefined, undefined, { json: (body: unknown) => { response = body; } });
   const json = JSON.stringify(response);
 
   assert.deepEqual(response, {
